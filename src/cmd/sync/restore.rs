@@ -55,10 +55,13 @@ impl Cmd {
             let repo = GitRepository::open(&path)?;
 
             for remote in remotes {
-                if let Err(e) = repo
-                    .remote(&remote.name, &remote.url)
-                    .and_then(|_| repo.remote_set_pushurl(&remote.name, remote.push_url.as_deref()))
-                {
+                if let Err(e) = repo.remote(&remote.name, &remote.url).and_then(|_| {
+                    match remote.push_url.as_deref() {
+                        // Setting None deletes the key, which fails on a remote just created.
+                        Some(url) => repo.remote_set_pushurl(&remote.name, Some(url)),
+                        _ => Ok(()),
+                    }
+                }) {
                     match e.code() {
                         ErrorCode::Exists => (),
                         _ => return Err(e.into()),
