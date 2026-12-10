@@ -108,8 +108,10 @@ pub fn print(text: &str) {
 }
 
 /// Adds a line to the log of the task, instead of printing it above the running tasks.
-fn print_in_task(id: u64, line: &str) {
-    lock().line(id, line);
+///
+/// An important line, such as a warning, is kept even after the task has finished successfully.
+fn print_in_task(id: u64, line: &str, important: bool) {
+    lock().line(id, line, important);
 }
 
 /// A unit of work that is reported with its log, such as cloning a repository.
@@ -140,7 +142,7 @@ impl Task {
 
     /// Adds a finished line to the log.
     pub fn line(&self, line: &str) {
-        lock().line(self.id, line);
+        lock().line(self.id, line, false);
     }
 
     /// Shows a line that will be overwritten by the next one, such as a progress percentage.
@@ -168,6 +170,8 @@ struct TaskState {
     name: String,
     started: Instant,
     lines: Vec<String>,
+    /// Indices of the lines to keep after the task has finished successfully.
+    important: Vec<usize>,
     progress: Option<String>,
 }
 
@@ -227,6 +231,7 @@ impl State {
             name,
             started: Instant::now(),
             lines: Vec::new(),
+            important: Vec::new(),
             progress: None,
         });
         self.flush(header.as_deref());
@@ -234,12 +239,15 @@ impl State {
         id
     }
 
-    fn line(&mut self, id: u64, line: &str) {
+    fn line(&mut self, id: u64, line: &str, important: bool) {
         let mode = self.mode;
         let Some(task) = self.task(id) else {
             return self.flush(Some(line));
         };
 
+        if important {
+            task.important.push(task.lines.len());
+        }
         task.lines.push(line.to_string());
         task.progress = None;
 
@@ -262,16 +270,21 @@ impl State {
         };
 
         let task = self.tasks.remove(index);
-        if success && self.mode == Mode::Quiet {
+        if success && self.mode == Mode::Quiet && task.important.is_empty() {
             return self.flush(None);
         }
 
         let label = if success { Label::Done } else { Label::Fail };
         let mut text = format!("{label} {}  {}", task.name, dim(task.elapsed()));
 
-        // The log of a failed task is worth reading in full, unless it is already printed.
-        if !success && self.mode != Mode::Plain {
-            for line in task.lines.iter().chain(task.progress.iter()) {
+        // The log is already printed in plain mode. Otherwise, keep the full log of a failed task,
+        // and the important lines of a successful one.
+        if self.mode != Mode::Plain {
+            let lines: Vec<&String> = match success {
+                true => task.important.iter().map(|&i| &task.lines[i]).collect(),
+                _ => task.lines.iter().chain(task.progress.iter()).collect(),
+            };
+            for line in lines {
                 text.push('\n');
                 text.push_str(&nested(line));
             }

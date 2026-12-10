@@ -45,8 +45,9 @@ where
 
         match task_id {
             Some(id) => {
+                let important = matches!(label, Label::Warn | Label::Error);
                 for line in visitor.message.lines() {
-                    print_in_task(id, &format!("{label} {line}"));
+                    print_in_task(id, &format!("{label} {line}"), important);
                 }
             }
             _ => print(&labelled(label, &visitor.message)),
