@@ -315,6 +315,37 @@ mod tests {
         assert!(saved.r#ref.is_none());
     }
 
+    #[cfg(feature = "sha256")]
+    #[test]
+    fn save_sha256_repository() {
+        use git2::{ObjectFormat, RepositoryInitOptions};
+
+        let (_dir, root) = setup();
+        let path = Path::new(&root, HOST, OWNER, REPO);
+        let repo = GitRepository::init_opts(
+            PathBuf::from(&path),
+            RepositoryInitOptions::new().object_format(ObjectFormat::Sha256),
+        )
+        .unwrap();
+        let oid = commit(&repo);
+        assert_eq!(64, oid.to_string().len());
+        repo.remote("origin", "https://github.com/siketyan/ghr.git")
+            .unwrap();
+        set_upstream(&repo, oid);
+
+        let branch = branch_name(&repo);
+        let saved = Repository::save(&path).unwrap();
+
+        assert_eq!(1, saved.remotes.len());
+        match saved.r#ref {
+            Some(Ref::Branch(b)) => {
+                assert_eq!(branch, b.name);
+                assert_eq!(format!("origin/{}", branch), b.upstream);
+            }
+            _ => panic!("expected a branch ref"),
+        }
+    }
+
     #[test]
     fn save_branch_synced_with_upstream() {
         let (_dir, root) = setup();
