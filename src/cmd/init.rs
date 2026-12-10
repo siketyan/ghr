@@ -17,7 +17,8 @@ pub struct Cmd {
     /// URL or pattern of the repository to clone.
     repo: String,
 
-    /// Change directory after cloned a repository (Shell extension required).
+    /// Change directory after initialising the repository (Shell extension required).
+    /// Prints the path to the repository to stdout.
     #[clap(long)]
     cd: bool,
 
@@ -43,7 +44,7 @@ impl Cmd {
             && !Confirm::new()
                 .with_prompt(format!(
                     "{} The directory already exists. Are you sure want to re-initialise?",
-                    style("CHECK").dim(),
+                    style("CHECK").for_stderr().dim(),
                 ))
                 .interact()?
         {
@@ -60,7 +61,10 @@ impl Cmd {
         if let Some((name, p)) = profile {
             p.apply(&repo)?;
 
-            info!("Attached profile [{}] successfully.", style(name).bold());
+            info!(
+                "Attached profile [{}] successfully.",
+                style(name).for_stderr().bold()
+            );
         }
 
         if let Some(app) = self.open {
@@ -70,8 +74,15 @@ impl Cmd {
 
             info!(
                 "Opened the repository in [{}] successfully.",
-                style(app.as_deref().unwrap_or("<default>")).bold(),
+                style(app.as_deref().unwrap_or("<default>"))
+                    .for_stderr()
+                    .bold(),
             );
+        }
+
+        // The shell extension changes directory to the path printed here.
+        if self.cd {
+            println!("{}", path.to_string_lossy());
         }
 
         Ok(())
