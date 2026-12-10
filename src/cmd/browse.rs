@@ -3,8 +3,8 @@ use clap::Parser;
 use git2::Repository;
 
 use crate::config::Config;
+use crate::resolve::Resolver;
 use crate::root::Root;
-use crate::url::Url;
 
 #[cfg(windows)]
 fn open_url(url: &url::Url) -> Result<()> {
@@ -99,7 +99,7 @@ impl Cmd {
             }
         };
 
-        let url = Url::from_str(&url, &config.patterns, config.defaults.owner.as_deref())?;
+        let url = Resolver::new(&root, &config).resolve_local_or_first(&url)?;
 
         let platform = config
             .platforms

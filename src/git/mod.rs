@@ -24,6 +24,13 @@ pub trait CloneRepository {
         P: AsRef<Path>;
 }
 
+pub trait ProbeRepository {
+    /// Checks whether the repository exists and is accessible, without any interactive prompt.
+    fn exists<U>(&self, url: U) -> bool
+    where
+        U: ToString;
+}
+
 pub trait Fetch {
     fn fetch<P>(&self, path: P, remote: impl Into<String>) -> Result<()>
     where

@@ -10,8 +10,8 @@ use tracing::info;
 use crate::config::Config;
 use crate::console::Spinner;
 use crate::path::Path;
+use crate::resolve::Resolver;
 use crate::root::Root;
-use crate::url::Url;
 
 #[derive(Debug, Parser)]
 pub struct Cmd {
@@ -24,6 +24,20 @@ impl Cmd {
         let root = Root::find()?;
         let config = Config::load_from(&root)?;
 
+        let resolver = Resolver::new(&root, &config);
+        let urls = self
+            .repo
+            .iter()
+            .map(|repo| resolver.resolve_local(repo))
+            .collect::<Result<Vec<_>>>()?;
+
+        for url in urls.iter() {
+            info!(
+                "This will delete: {}",
+                PathBuf::from(Path::resolve(&root, url)).to_string_lossy(),
+            );
+        }
+
         if !Confirm::new()
             .with_prompt(format!(
                 "{} Content of the repository will be deleted permanently. Are you sure want to continue?",
@@ -34,8 +48,7 @@ impl Cmd {
             return Ok(());
         }
 
-        for repo in self.repo.iter() {
-            let url = Url::from_str(repo, &config.patterns, config.defaults.owner.as_deref())?;
+        for url in urls {
             let path = PathBuf::from(Path::resolve(&root, &url));
 
             Spinner::new("Deleting the repository...")

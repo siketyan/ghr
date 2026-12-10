@@ -15,6 +15,7 @@ use crate::config::Config;
 use crate::console::{MultiSpinner, Spinner};
 use crate::git::{CloneOptions, CloneRepository};
 use crate::path::Path;
+use crate::resolve::Resolver;
 use crate::root::Root;
 use crate::url::Url;
 
@@ -69,7 +70,7 @@ impl Cmd {
         let urls = self
             .repo
             .iter()
-            .async_map(|repo| self.url(&config, repo))
+            .async_map(|repo| self.url(&root, &config, repo))
             .collect::<Result<Vec<_>>>()
             .await?;
 
@@ -108,8 +109,8 @@ impl Cmd {
         Ok(())
     }
 
-    async fn url(&self, config: &Config, repo: &str) -> Result<Url> {
-        let mut url = Url::from_str(repo, &config.patterns, config.defaults.owner.as_deref())?;
+    async fn url(&self, root: &Root, config: &Config, repo: &str) -> Result<Url> {
+        let mut url = Resolver::new(root, config).resolve_remote(repo)?;
 
         if let Some(owner) = &self.fork {
             info!("Forking from '{}'", url.to_string());
@@ -120,11 +121,7 @@ impl Cmd {
                 .ok_or_else(|| anyhow!("Could not find a platform to fork on."))?
                 .try_into_platform()?;
 
-            url = Url::from_str(
-                &platform.fork(&url, owner.clone()).await?,
-                &config.patterns,
-                config.defaults.owner.as_deref(),
-            )?;
+            url = Url::from_str(&platform.fork(&url, owner.clone()).await?, &config.patterns)?;
         }
 
         Ok(url)

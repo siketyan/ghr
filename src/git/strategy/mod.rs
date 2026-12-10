@@ -6,7 +6,7 @@ use std::path::Path;
 
 use serde::Deserialize;
 
-use crate::git::{CheckoutBranch, CloneOptions, CloneRepository, Fetch};
+use crate::git::{CheckoutBranch, CloneOptions, CloneRepository, Fetch, ProbeRepository};
 
 #[derive(Debug, Default, Deserialize)]
 pub enum Strategy {
@@ -22,6 +22,17 @@ impl CloneRepository for Strategy {
     {
         match self {
             Self::Cli => Cli.clone_repository(url, path, options),
+        }
+    }
+}
+
+impl ProbeRepository for Strategy {
+    fn exists<U>(&self, url: U) -> bool
+    where
+        U: ToString,
+    {
+        match self {
+            Self::Cli => Cli.exists(url),
         }
     }
 }

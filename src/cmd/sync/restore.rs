@@ -33,7 +33,7 @@ impl Cmd {
         } in file.repositories
         {
             let origin = remotes.iter().find(|r| {
-                Url::from_str(&r.url, &config.patterns, config.defaults.owner.as_deref())
+                Url::from_str(&r.url, &config.patterns)
                     .ok()
                     .map(|u| u.host.to_string() == host)
                     .unwrap_or_default()

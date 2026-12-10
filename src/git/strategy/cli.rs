@@ -1,10 +1,10 @@
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 use anyhow::anyhow;
 use tracing::debug;
 
-use crate::git::{CheckoutBranch, CloneOptions, CloneRepository, Fetch};
+use crate::git::{CheckoutBranch, CloneOptions, CloneRepository, Fetch, ProbeRepository};
 
 pub struct Cli;
 
@@ -46,6 +46,27 @@ impl CloneRepository for Cli {
                 String::from_utf8_lossy(output.stderr.as_slice()).trim(),
             )),
         }
+    }
+}
+
+impl ProbeRepository for Cli {
+    fn exists<U>(&self, url: U) -> bool
+    where
+        U: ToString,
+    {
+        let url = url.to_string();
+        debug!("Probing the repository using CLI strategy: {}", url);
+
+        Command::new("git")
+            .args(["ls-remote", url.as_str(), "HEAD"])
+            // Never ask for credentials: treat the repository as missing instead.
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .env("GCM_INTERACTIVE", "never")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success())
     }
 }
 

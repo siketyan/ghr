@@ -14,9 +14,9 @@ __ghr_complete__repos() {
   fi
 
   if [ "$1" = '' ]; then
-    ghr list
+    ghr list --short
   else
-    ghr search "$1"
+    ghr search --short "$1"
   fi
 }
 
@@ -66,7 +66,7 @@ __ghr_complete() {
     COMPREPLY=($(__ghr_complete__static "${cword}" --help))
     ;;
   list)
-    COMPREPLY=($(__ghr_complete__static "${cword}" --help --no-host --no-owner -p --path))
+    COMPREPLY=($(__ghr_complete__static "${cword}" --help --no-host --no-owner -p --path -s --short))
     ;;
   open)
     if [ "${COMP_CWORD}" = 2 ]; then
@@ -93,7 +93,7 @@ __ghr_complete() {
     fi
     ;;
   search)
-    COMPREPLY=($(__ghr_complete__static "${cword}" --help))
+    COMPREPLY=($(__ghr_complete__static "${cword}" --help -s --short))
     ;;
   shell)
     COMPREPLY=($(__ghr_complete__static "${cword}" --help))

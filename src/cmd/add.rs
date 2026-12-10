@@ -45,13 +45,14 @@ impl Cmd {
             .map(|r| repo.find_remote(r))
             .try_collect()?;
 
-        let url =
-            match remotes.iter().filter_map(|r| r.url().ok()).find_map(|u| {
-                Url::from_str(u, &config.patterns, config.defaults.owner.as_deref()).ok()
-            }) {
-                Some(u) => u,
-                _ => bail!("Could not find a supported remote in the repository."),
-            };
+        let url = match remotes
+            .iter()
+            .filter_map(|r| r.url().ok())
+            .find_map(|u| Url::from_str(u, &config.patterns).ok())
+        {
+            Some(u) => u,
+            _ => bail!("Could not find a supported remote in the repository."),
+        };
 
         let _ = repo; // Closing the repository
 

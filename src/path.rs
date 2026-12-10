@@ -129,7 +129,7 @@ mod tests {
     #[test]
     fn resolve_from_url() {
         let root = root();
-        let url = Url::from_str("siketyan/ghr", &Patterns::default(), None).unwrap();
+        let url = Url::from_str("siketyan/ghr", &Patterns::default()).unwrap();
         let path = Path::resolve(&root, &url);
 
         assert_eq!(Host::GitHub.to_string(), path.host);

@@ -44,7 +44,7 @@ mod tests {
     use crate::url::Patterns;
 
     fn url(s: &str) -> Url {
-        Url::from_str(s, &Patterns::default(), None).unwrap()
+        Url::from_str(s, &Patterns::default()).unwrap()
     }
 
     fn rule(host: Option<&str>, owner: Option<&str>, repo: Option<&str>) -> Rule {

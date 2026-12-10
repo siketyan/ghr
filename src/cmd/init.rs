@@ -9,8 +9,8 @@ use tracing::info;
 
 use crate::config::Config;
 use crate::path::Path;
+use crate::resolve::Resolver;
 use crate::root::Root;
-use crate::url::Url;
 
 #[derive(Debug, Parser)]
 pub struct Cmd {
@@ -31,11 +31,7 @@ impl Cmd {
         let root = Root::find()?;
         let config = Config::load_from(&root)?;
 
-        let url = Url::from_str(
-            &self.repo,
-            &config.patterns,
-            config.defaults.owner.as_deref(),
-        )?;
+        let url = Resolver::new(&root, &config).resolve_local_or_first(&self.repo)?;
         let path = Path::resolve(&root, &url);
         let profile = config
             .rules
