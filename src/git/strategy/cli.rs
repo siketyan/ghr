@@ -1,3 +1,4 @@
+use std::io::{BufReader, Read};
 use std::path::Path;
 use std::process::{Command, Stdio};
 
@@ -9,15 +10,24 @@ use crate::git::{CheckoutBranch, CloneOptions, CloneRepository, Fetch, ProbeRepo
 pub struct Cli;
 
 impl CloneRepository for Cli {
-    fn clone_repository<U, P>(&self, url: U, path: P, options: &CloneOptions) -> anyhow::Result<()>
+    fn clone_repository<U, P, F>(
+        &self,
+        url: U,
+        path: P,
+        options: &CloneOptions,
+        progress: F,
+    ) -> anyhow::Result<()>
     where
         U: ToString,
         P: AsRef<Path>,
+        F: FnMut(&str),
     {
         debug!("Cloning the repository using CLI strategy");
 
         let mut args = vec![
             "clone".to_string(),
+            // Git reports progress only when stderr is a terminal, unless forced.
+            "--progress".to_string(),
             url.to_string(),
             path.as_ref().to_string_lossy().to_string(),
         ];
@@ -38,15 +48,66 @@ impl CloneRepository for Cli {
             args.push(format!("--branch={branch}"));
         }
 
-        let output = Command::new("git").args(args).output()?;
-        match output.status.success() {
+        let mut child = Command::new("git")
+            .args(args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()?;
+
+        let stderr = child
+            .stderr
+            .take()
+            .ok_or_else(|| anyhow!("Could not capture stderr of git"))?;
+        let messages = read_progress(stderr, progress);
+        let status = child.wait()?;
+
+        match status.success() {
             true => Ok(()),
             _ => Err(anyhow!(
                 "Error occurred while cloning the repository: {}",
-                String::from_utf8_lossy(output.stderr.as_slice()).trim(),
+                messages?.trim(),
             )),
         }
     }
+}
+
+/// Reads the stderr of git, passing every progress line to the callback as it arrives.
+///
+/// Git rewrites a progress line in place by ending it with `\r`, and ends a finished line with
+/// `\n`. Only the finished lines are returned, so that an error message does not repeat every
+/// intermediate percentage.
+fn read_progress<R, F>(reader: R, mut progress: F) -> std::io::Result<String>
+where
+    R: Read,
+    F: FnMut(&str),
+{
+    let mut messages = String::new();
+    let mut line = Vec::new();
+
+    let mut flush = |line: &mut Vec<u8>, finished: bool| {
+        let text = String::from_utf8_lossy(line);
+        let text = text.trim();
+        if !text.is_empty() {
+            progress(text);
+            if finished {
+                messages.push_str(text);
+                messages.push('\n');
+            }
+        }
+        line.clear();
+    };
+
+    for byte in BufReader::new(reader).bytes() {
+        match byte? {
+            b'\r' => flush(&mut line, false),
+            b'\n' => flush(&mut line, true),
+            b => line.push(b),
+        }
+    }
+    flush(&mut line, true);
+
+    Ok(messages)
 }
 
 impl ProbeRepository for Cli {
@@ -114,5 +175,40 @@ impl CheckoutBranch for Cli {
                 String::from_utf8_lossy(output.stderr.as_slice()).trim(),
             )),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::read_progress;
+
+    #[test]
+    fn test_read_progress() {
+        let input = b"Cloning into 'repo'...\n\
+remote: Counting objects:  50% (1/2)\rremote: Counting objects: 100% (2/2), done.\n\
+Receiving objects:  50% (1/2)\rReceiving objects: 100% (2/2), done.\n\
+fatal: something went wrong";
+
+        let mut lines = Vec::new();
+        let messages = read_progress(&input[..], |l| lines.push(l.to_string())).unwrap();
+
+        assert_eq!(
+            vec![
+                "Cloning into 'repo'...",
+                "remote: Counting objects:  50% (1/2)",
+                "remote: Counting objects: 100% (2/2), done.",
+                "Receiving objects:  50% (1/2)",
+                "Receiving objects: 100% (2/2), done.",
+                "fatal: something went wrong",
+            ],
+            lines,
+        );
+        assert_eq!(
+            "Cloning into 'repo'...\n\
+remote: Counting objects: 100% (2/2), done.\n\
+Receiving objects: 100% (2/2), done.\n\
+fatal: something went wrong\n",
+            messages,
+        );
     }
 }

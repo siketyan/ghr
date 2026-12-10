@@ -15,13 +15,20 @@ pub enum Strategy {
 }
 
 impl CloneRepository for Strategy {
-    fn clone_repository<U, P>(&self, url: U, path: P, options: &CloneOptions) -> anyhow::Result<()>
+    fn clone_repository<U, P, F>(
+        &self,
+        url: U,
+        path: P,
+        options: &CloneOptions,
+        progress: F,
+    ) -> anyhow::Result<()>
     where
         U: ToString,
         P: AsRef<Path>,
+        F: FnMut(&str),
     {
         match self {
-            Self::Cli => Cli.clone_repository(url, path, options),
+            Self::Cli => Cli.clone_repository(url, path, options, progress),
         }
     }
 }
