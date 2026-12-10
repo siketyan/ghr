@@ -1,18 +1,18 @@
 use std::io::{read_to_string, stdin};
 use std::path::PathBuf;
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use clap::Parser;
 use git2::{ErrorCode, Repository as GitRepository};
 use tracing::info;
 
 use crate::cmd::clone;
 use crate::config::Config;
-use crate::console::Spinner;
-use crate::git::{CheckoutBranch, Fetch};
+use crate::git::{CheckoutBranch, Fetch, Output};
 use crate::path::Path;
 use crate::root::Root;
 use crate::sync::{File, Ref, Repository};
+use crate::ui::Task;
 use crate::url::Url;
 
 #[derive(Debug, Parser)]
@@ -65,14 +65,17 @@ impl Cmd {
                     }
                 }
 
-                Spinner::new("Fetching objects from remotes...")
-                    .spin_while(|| async {
-                        config.git.strategy.fetch.fetch(&path, &remote.name)?;
-                        Ok::<(), anyhow::Error>(())
+                let task = Task::new(format!("Fetching from remote: {}", remote.name));
+                config
+                    .git
+                    .strategy
+                    .fetch
+                    .fetch(&path, &remote.name, |o| match o {
+                        Output::Line(l) => task.line(l),
+                        Output::Progress(l) => task.progress(l),
                     })
-                    .await?;
-
-                info!("Fetched from remote: {}", &remote.name);
+                    .with_context(|| format!("Could not fetch from {}", remote.name))?;
+                task.done();
             }
 
             match r#ref {

@@ -2,7 +2,6 @@ mod application;
 mod cmd;
 mod complete;
 mod config;
-mod console;
 mod git;
 mod path;
 mod platform;
@@ -13,6 +12,7 @@ mod root;
 mod rule;
 mod search_path;
 mod sync;
+mod ui;
 mod url;
 
 use std::process::exit;
@@ -41,7 +41,7 @@ async fn main() {
         .complete();
 
     if let Err(e) = Cli::parse().run().await {
-        error!("{}", e);
+        error!("{:#}", e);
         exit(1);
     }
 }

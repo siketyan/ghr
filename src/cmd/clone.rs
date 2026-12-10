@@ -7,16 +7,17 @@ use async_hofs::iter::AsyncMapExt;
 use clap::Parser;
 use console::style;
 use git2::Repository;
+use tokio::task::block_in_place;
 use tokio::time::sleep;
 use tokio_stream::StreamExt;
-use tracing::{info, warn};
+use tracing::{Instrument, info, warn};
 
 use crate::config::Config;
-use crate::console::{MultiSpinner, Spinner, SpinnerHandle};
-use crate::git::{CloneOptions, CloneRepository};
+use crate::git::{CloneOptions, CloneRepository, Output};
 use crate::path::Path;
 use crate::resolve::Resolver;
 use crate::root::Root;
+use crate::ui::Task;
 use crate::url::Url;
 
 // Constant values taken from implementation of GitHub Cli (gh)
@@ -133,19 +134,9 @@ impl Cmd {
         config: &Config,
         urls: Vec<Url>,
     ) -> Result<Vec<CloneResult>> {
-        let spinner = Spinner::new("Cloning the repository...");
-        let handle = spinner.handle();
-
-        spinner
-            .spin_while(|| async move {
-                urls.into_iter()
-                    .async_map(|url| async {
-                        info!("Cloning from '{}'", url.to_string());
-                        self.clone(root, config, url, &handle).await
-                    })
-                    .collect::<Result<Vec<_>>>()
-                    .await
-            })
+        urls.into_iter()
+            .async_map(|url| self.clone(root, config, url))
+            .collect::<Result<Vec<_>>>()
             .await
     }
 
@@ -159,30 +150,50 @@ impl Cmd {
         let root = Arc::new(root);
         let config = Arc::new(config);
 
-        let mut spinner = MultiSpinner::new();
-        for url in urls {
-            let this = Arc::clone(&this);
-            let root = Arc::clone(&root);
-            let config = Arc::clone(&config);
+        let handles = urls
+            .into_iter()
+            .map(|url| {
+                let this = Arc::clone(&this);
+                let root = Arc::clone(&root);
+                let config = Arc::clone(&config);
 
-            spinner = spinner
-                .with_spin_while(
-                    format!("Cloning from {}...", url),
-                    move |handle| async move {
-                        this.as_ref().clone(&root, &config, url, &handle).await
-                    },
-                );
+                tokio::spawn(async move { this.as_ref().clone(&root, &config, url).await })
+            })
+            .collect::<Vec<_>>();
+
+        // Wait for all the tasks to finish, even if some of them have failed.
+        let mut results = Vec::with_capacity(handles.len());
+        for handle in handles {
+            results.push(handle.await?);
         }
 
-        Ok(spinner.collect().await?.into_iter().collect())
+        results.into_iter().collect()
     }
 
-    async fn clone(
+    async fn clone(&self, root: &Root, config: &Config, url: Url) -> Result<CloneResult> {
+        let name = format!("{}/{}/{}", url.host, url.owner, url.repo);
+        let task = Task::new(name.clone());
+        let span = task.span();
+
+        match self
+            .clone_in_task(root, config, url, &task)
+            .instrument(span)
+            .await
+        {
+            Ok(result) => {
+                task.done();
+                Ok(result)
+            }
+            Err(e) => Err(e.context(format!("Could not clone {name}"))),
+        }
+    }
+
+    async fn clone_in_task(
         &self,
         root: &Root,
         config: &Config,
         url: Url,
-        spinner: &SpinnerHandle,
+        task: &Task,
     ) -> Result<CloneResult> {
         let path = PathBuf::from(Path::resolve(root, &url));
         let profile = config
@@ -193,21 +204,26 @@ impl Cmd {
         if path.exists() {
             warn!("Directory already exists. Skipping cloning the repository...");
         } else {
-            let message = format!("Cloning from {}...", url);
-            spinner.set_message(message.clone());
+            let options = CloneOptions {
+                recursive: self.recursive.clone(),
+                single_branch: self.single_branch,
+                origin: self.origin.clone(),
+                branch: self.branch.clone(),
+            };
 
             let mut retries = 0;
-            while let Err(e) = config.git.strategy.clone.clone_repository(
-                url.clone(),
-                &path,
-                &CloneOptions {
-                    recursive: self.recursive.clone(),
-                    single_branch: self.single_branch,
-                    origin: self.origin.clone(),
-                    branch: self.branch.clone(),
-                },
-                |line| spinner.set_message(format!("{message} {line}")),
-            ) {
+            // Git blocks the thread, so let the runtime move other tasks to another thread.
+            while let Err(e) = block_in_place(|| {
+                config.git.strategy.clone.clone_repository(
+                    url.clone(),
+                    &path,
+                    &options,
+                    |o| match o {
+                        Output::Line(l) => task.line(l),
+                        Output::Progress(l) => task.progress(l),
+                    },
+                )
+            }) {
                 retries += 1;
                 if self.fork.is_none() || retries > CLONE_RETRY_COUNT {
                     return Err(e);

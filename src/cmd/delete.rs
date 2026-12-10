@@ -1,4 +1,3 @@
-use std::future::ready;
 use std::path::PathBuf;
 
 use anyhow::Result;
@@ -10,10 +9,10 @@ use tracing::info;
 
 use crate::complete;
 use crate::config::Config;
-use crate::console::Spinner;
 use crate::path::Path;
 use crate::resolve::Resolver;
 use crate::root::Root;
+use crate::ui::Task;
 
 #[derive(Debug, Parser)]
 pub struct Cmd {
@@ -54,14 +53,9 @@ impl Cmd {
         for url in urls {
             let path = PathBuf::from(Path::resolve(&root, &url));
 
-            Spinner::new("Deleting the repository...")
-                .spin_while(|| ready(std::fs::remove_dir_all(&path).map_err(anyhow::Error::from)))
-                .await?;
-
-            info!(
-                "Deleted the repository successfully: {}",
-                path.to_string_lossy(),
-            );
+            let task = Task::new(format!("Deleting {}", path.to_string_lossy()));
+            std::fs::remove_dir_all(&path)?;
+            task.done();
         }
 
         Ok(())

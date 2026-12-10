@@ -159,9 +159,10 @@ Commands:
   help     Print this message or the help of the given subcommand(s)
 
 Options:
-  -q, --quiet    Operates quietly. Errors will be reported even if this option is enabled
-  -v, --verbose  Operates verbosely. Traces, debug logs will be reported
-  -h, --help     Print help
+  -q, --quiet                Operates quietly. Errors will be reported even if this option is enabled
+  -v, --verbose              Operates verbosely. Traces, debug logs will be reported
+      --progress <PROGRESS>  How to report the progress of tasks, such as cloning repositories [default: auto] [possible values: auto, tty, plain]
+  -h, --help                 Print help (see more with '--help')
 ```
 
 ### Cloning a repository

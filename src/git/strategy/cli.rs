@@ -2,10 +2,10 @@ use std::io::{BufReader, Read};
 use std::path::Path;
 use std::process::{Command, Stdio};
 
-use anyhow::anyhow;
+use anyhow::{Result, anyhow};
 use tracing::debug;
 
-use crate::git::{CheckoutBranch, CloneOptions, CloneRepository, Fetch, ProbeRepository};
+use crate::git::{CheckoutBranch, CloneOptions, CloneRepository, Fetch, Output, ProbeRepository};
 
 pub struct Cli;
 
@@ -15,12 +15,12 @@ impl CloneRepository for Cli {
         url: U,
         path: P,
         options: &CloneOptions,
-        progress: F,
-    ) -> anyhow::Result<()>
+        output: F,
+    ) -> Result<()>
     where
         U: ToString,
         P: AsRef<Path>,
-        F: FnMut(&str),
+        F: FnMut(Output<'_>),
     {
         debug!("Cloning the repository using CLI strategy");
 
@@ -48,66 +48,93 @@ impl CloneRepository for Cli {
             args.push(format!("--branch={branch}"));
         }
 
-        let mut child = Command::new("git")
-            .args(args)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::piped())
-            .spawn()?;
-
-        let stderr = child
-            .stderr
-            .take()
-            .ok_or_else(|| anyhow!("Could not capture stderr of git"))?;
-        let messages = read_progress(stderr, progress);
-        let status = child.wait()?;
-
-        match status.success() {
-            true => Ok(()),
-            _ => Err(anyhow!(
-                "Error occurred while cloning the repository: {}",
-                messages?.trim(),
-            )),
-        }
+        run(Command::new("git").args(args), output)
     }
 }
 
-/// Reads the stderr of git, passing every progress line to the callback as it arrives.
+/// Runs the Git command, passing its output to the callback as it arrives.
+fn run<F>(command: &mut Command, output: F) -> Result<()>
+where
+    F: FnMut(Output<'_>),
+{
+    let mut child = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()?;
+
+    // Git writes its messages and progress to stderr.
+    let stderr = child
+        .stderr
+        .take()
+        .ok_or_else(|| anyhow!("Could not capture stderr of git"))?;
+    let read = read_output(stderr, output);
+    let status = child.wait()?;
+    read?;
+
+    match status.success() {
+        true => Ok(()),
+        _ => Err(anyhow!(
+            "git {} exited with {status}",
+            command
+                .get_args()
+                .next()
+                .unwrap_or_default()
+                .to_string_lossy(),
+        )),
+    }
+}
+
+/// Splits the output of Git into lines, passing each of them to the callback.
 ///
 /// Git rewrites a progress line in place by ending it with `\r`, and ends a finished line with
-/// `\n`. Only the finished lines are returned, so that an error message does not repeat every
-/// intermediate percentage.
-fn read_progress<R, F>(reader: R, mut progress: F) -> std::io::Result<String>
+/// `\n`. A line ending with `\r\n` (e.g. from SSH or a credential helper), or with `\r` at the end
+/// of the output, is shown as progress first, then passed again as a finished line.
+fn read_output<R, F>(reader: R, mut output: F) -> std::io::Result<()>
 where
     R: Read,
-    F: FnMut(&str),
+    F: FnMut(Output<'_>),
 {
-    let mut messages = String::new();
     let mut line = Vec::new();
-
-    let mut flush = |line: &mut Vec<u8>, finished: bool| {
-        let text = String::from_utf8_lossy(line);
-        let text = text.trim();
-        if !text.is_empty() {
-            progress(text);
-            if finished {
-                messages.push_str(text);
-                messages.push('\n');
-            }
-        }
-        line.clear();
-    };
+    // The last progress line, while nothing but `\r` has followed it.
+    let mut progress: Option<String> = None;
 
     for byte in BufReader::new(reader).bytes() {
         match byte? {
-            b'\r' => flush(&mut line, false),
-            b'\n' => flush(&mut line, true),
-            b => line.push(b),
+            b'\r' if line.is_empty() => (),
+            b'\r' => {
+                let text = String::from_utf8_lossy(&line).trim().to_string();
+                line.clear();
+                if !text.is_empty() {
+                    output(Output::Progress(&text));
+                    progress = Some(text);
+                }
+            }
+            b'\n' => {
+                let text = String::from_utf8_lossy(&line).trim().to_string();
+                line.clear();
+                match text.is_empty() {
+                    true => progress.take().iter().for_each(|p| output(Output::Line(p))),
+                    _ => {
+                        progress = None;
+                        output(Output::Line(&text));
+                    }
+                }
+            }
+            b => {
+                progress = None;
+                line.push(b);
+            }
         }
     }
-    flush(&mut line, true);
 
-    Ok(messages)
+    let text = String::from_utf8_lossy(&line).trim().to_string();
+    match text.is_empty() {
+        true => progress.iter().for_each(|p| output(Output::Line(p))),
+        _ => output(Output::Line(&text)),
+    }
+
+    Ok(())
 }
 
 impl ProbeRepository for Cli {
@@ -132,22 +159,19 @@ impl ProbeRepository for Cli {
 }
 
 impl Fetch for Cli {
-    fn fetch<P>(&self, path: P, remote: impl Into<String>) -> anyhow::Result<()>
+    fn fetch<P, F>(&self, path: P, remote: impl Into<String>, output: F) -> Result<()>
     where
         P: AsRef<Path>,
+        F: FnMut(Output<'_>),
     {
-        let output = Command::new("git")
-            .current_dir(path)
-            .args(["fetch".to_string(), remote.into()])
-            .output()?;
-
-        match output.status.success() {
-            true => Ok(()),
-            _ => Err(anyhow!(
-                "Error occurred while fetching the remote: {}",
-                String::from_utf8_lossy(output.stderr.as_slice()).trim(),
-            )),
-        }
+        run(
+            Command::new("git").current_dir(path).args([
+                "fetch".to_string(),
+                "--progress".to_string(),
+                remote.into(),
+            ]),
+            output,
+        )
     }
 }
 
@@ -157,7 +181,7 @@ impl CheckoutBranch for Cli {
         path: P,
         branch: impl Into<String>,
         track: impl Into<Option<String>>,
-    ) -> anyhow::Result<()>
+    ) -> Result<()>
     where
         P: AsRef<Path>,
     {
@@ -180,35 +204,61 @@ impl CheckoutBranch for Cli {
 
 #[cfg(test)]
 mod tests {
-    use super::read_progress;
+    use super::*;
 
     #[test]
-    fn test_read_progress() {
+    fn test_read_output() {
         let input = b"Cloning into 'repo'...\n\
 remote: Counting objects:  50% (1/2)\rremote: Counting objects: 100% (2/2), done.\n\
 Receiving objects:  50% (1/2)\rReceiving objects: 100% (2/2), done.\n\
 fatal: something went wrong";
 
         let mut lines = Vec::new();
-        let messages = read_progress(&input[..], |l| lines.push(l.to_string())).unwrap();
+        read_output(&input[..], |o| {
+            lines.push(match o {
+                Output::Line(l) => format!("L {l}"),
+                Output::Progress(l) => format!("P {l}"),
+            })
+        })
+        .unwrap();
 
         assert_eq!(
             vec![
-                "Cloning into 'repo'...",
-                "remote: Counting objects:  50% (1/2)",
-                "remote: Counting objects: 100% (2/2), done.",
-                "Receiving objects:  50% (1/2)",
-                "Receiving objects: 100% (2/2), done.",
-                "fatal: something went wrong",
+                "L Cloning into 'repo'...",
+                "P remote: Counting objects:  50% (1/2)",
+                "L remote: Counting objects: 100% (2/2), done.",
+                "P Receiving objects:  50% (1/2)",
+                "L Receiving objects: 100% (2/2), done.",
+                "L fatal: something went wrong",
             ],
             lines,
         );
+    }
+
+    #[test]
+    fn test_read_output_crlf() {
+        let input =
+            b"Receiving objects:  50% (1/2)\r\r\nERROR: Repository not found.\r\nfatal: done\r";
+
+        let mut lines = Vec::new();
+        read_output(&input[..], |o| {
+            lines.push(match o {
+                Output::Line(l) => format!("L {l}"),
+                Output::Progress(l) => format!("P {l}"),
+            })
+        })
+        .unwrap();
+
         assert_eq!(
-            "Cloning into 'repo'...\n\
-remote: Counting objects: 100% (2/2), done.\n\
-Receiving objects: 100% (2/2), done.\n\
-fatal: something went wrong\n",
-            messages,
+            vec![
+                "P Receiving objects:  50% (1/2)",
+                "L Receiving objects:  50% (1/2)",
+                "P ERROR: Repository not found.",
+                "L ERROR: Repository not found.",
+                "P fatal: done",
+                "L fatal: done",
+            ],
+            lines,
         );
     }
 }

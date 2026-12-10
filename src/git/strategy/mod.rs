@@ -6,7 +6,7 @@ use std::path::Path;
 
 use serde::Deserialize;
 
-use crate::git::{CheckoutBranch, CloneOptions, CloneRepository, Fetch, ProbeRepository};
+use crate::git::{CheckoutBranch, CloneOptions, CloneRepository, Fetch, Output, ProbeRepository};
 
 #[derive(Debug, Default, Deserialize)]
 pub enum Strategy {
@@ -20,15 +20,15 @@ impl CloneRepository for Strategy {
         url: U,
         path: P,
         options: &CloneOptions,
-        progress: F,
+        output: F,
     ) -> anyhow::Result<()>
     where
         U: ToString,
         P: AsRef<Path>,
-        F: FnMut(&str),
+        F: FnMut(Output<'_>),
     {
         match self {
-            Self::Cli => Cli.clone_repository(url, path, options, progress),
+            Self::Cli => Cli.clone_repository(url, path, options, output),
         }
     }
 }
@@ -45,12 +45,13 @@ impl ProbeRepository for Strategy {
 }
 
 impl Fetch for Strategy {
-    fn fetch<P>(&self, path: P, remote: impl Into<String>) -> anyhow::Result<()>
+    fn fetch<P, F>(&self, path: P, remote: impl Into<String>, output: F) -> anyhow::Result<()>
     where
         P: AsRef<Path>,
+        F: FnMut(Output<'_>),
     {
         match self {
-            Self::Cli => Cli.fetch(path, remote),
+            Self::Cli => Cli.fetch(path, remote, output),
         }
     }
 }
