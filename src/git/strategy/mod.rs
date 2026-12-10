@@ -25,7 +25,7 @@ impl CloneRepository for Strategy {
     where
         U: ToString,
         P: AsRef<Path>,
-        F: FnMut(Output<'_>),
+        F: FnMut(Output<'_>) + Send,
     {
         match self {
             Self::Cli => Cli.clone_repository(url, path, options, output),
@@ -48,7 +48,7 @@ impl Fetch for Strategy {
     fn fetch<P, F>(&self, path: P, remote: impl Into<String>, output: F) -> anyhow::Result<()>
     where
         P: AsRef<Path>,
-        F: FnMut(Output<'_>),
+        F: FnMut(Output<'_>) + Send,
     {
         match self {
             Self::Cli => Cli.fetch(path, remote, output),

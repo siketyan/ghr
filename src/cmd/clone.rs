@@ -2,7 +2,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use anyhow::{Result, anyhow};
+use anyhow::{Context, Result, anyhow, bail};
 use async_hofs::iter::AsyncMapExt;
 use clap::Parser;
 use console::style;
@@ -82,6 +82,11 @@ pub struct Cmd {
     #[clap(short, long, value_parser = clap::value_parser!(u32).range(1..))]
     pub(crate) jobs: Option<u32>,
 
+    /// Runs the script defined as `[scripts.<SCRIPT>]` in ghr.toml, in the repository after cloning.
+    /// Specify this multiple times to run scripts in order.
+    #[clap(long = "run", value_name = "SCRIPT")]
+    pub(crate) scripts: Vec<String>,
+
     /// Change directory after cloning the repository (Shell extension required).
     #[clap(long)]
     pub(crate) cd: bool,
@@ -95,6 +100,13 @@ impl Cmd {
     pub async fn run(self) -> Result<()> {
         let root = Root::find()?;
         let config = Config::load_from(&root)?;
+
+        // Check the scripts before cloning anything, not to stop halfway.
+        for script in &self.scripts {
+            if config.scripts.get(script).is_none() {
+                bail!("Script not found: {script}. Define it as `[scripts.{script}]` in ghr.toml.",);
+            }
+        }
 
         let urls = self
             .repo
@@ -112,6 +124,7 @@ impl Cmd {
             |CloneResult {
                  path,
                  profile,
+                 scripts,
                  open,
              }| {
                 info!(
@@ -124,6 +137,10 @@ impl Cmd {
                         "\t-> Attached profile [{}] successfully.",
                         style(name).bold()
                     );
+                }
+
+                for script in scripts {
+                    info!("\t-> Ran script [{}] successfully.", style(script).bold());
                 }
 
                 if let Some(app) = open {
@@ -203,17 +220,58 @@ impl Cmd {
         let task = Task::new(name.clone());
         let span = task.span();
 
-        match self
+        let mut result = match self
             .clone_in_task(root, config, url, &task)
             .instrument(span)
             .await
         {
             Ok(result) => {
                 task.done();
-                Ok(result)
+                result
             }
-            Err(e) => Err(e.context(format!("Could not clone {name}"))),
+            Err(e) => return Err(e.context(format!("Could not clone {name}"))),
+        };
+
+        // Run the scripts before opening the repository, so that it opens ready to work on.
+        for script in &self.scripts {
+            self.run_script(config, &name, script, &result.path)?;
+            result.scripts.push(script.to_string());
         }
+
+        if let Some(app) = &self.open {
+            config
+                .applications
+                .open_or_intermediate_or_default(app.as_deref(), &result.path)?;
+
+            result.open = Some(app.as_deref().unwrap_or("<default>").to_string());
+        }
+
+        Ok(result)
+    }
+
+    fn run_script(
+        &self,
+        config: &Config,
+        name: &str,
+        script: &str,
+        path: &std::path::Path,
+    ) -> Result<()> {
+        let task = Task::new(format!("{name}: {script}"));
+        let Some(s) = config.scripts.get(script) else {
+            bail!("Script not found: {script}");
+        };
+
+        // The script blocks the thread, so let the runtime move other tasks to another thread.
+        block_in_place(|| {
+            s.run(path, |o| match o {
+                Output::Line(l) => task.line(l),
+                Output::Progress(l) => task.progress(l),
+            })
+        })
+        .with_context(|| format!("Could not run the script {script} in {name}"))?;
+
+        task.done();
+        Ok(())
     }
 
     async fn clone_in_task(
@@ -286,20 +344,11 @@ impl Cmd {
             None
         };
 
-        let open = if let Some(app) = &self.open {
-            config
-                .applications
-                .open_or_intermediate_or_default(app.as_deref(), &path)?;
-
-            Some(app.as_deref().unwrap_or("<default>").to_string())
-        } else {
-            None
-        };
-
         Ok(CloneResult {
             path: repo.workdir().unwrap_or(repo.path()).to_path_buf(),
             profile,
-            open,
+            scripts: Vec::new(),
+            open: None,
         })
     }
 }
@@ -307,5 +356,6 @@ impl Cmd {
 struct CloneResult {
     path: PathBuf,
     profile: Option<String>,
+    scripts: Vec<String>,
     open: Option<String>,
 }
