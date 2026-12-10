@@ -183,6 +183,9 @@ If you have installed the shell extension, you can change directory to the clone
 ghr clone <url_or_pattern> --cd
 ```
 
+Most options of `git clone` are available, such as `--depth`, `--no-tags` and `--sparse` (see `ghr clone --help`).
+A bare repository made by `--bare` or `--mirror` is cloned into `<repo>.git`, next to `<repo>` with a working tree.
+
 ### Search paths
 
 If you often use repositories of specific owners or hosts, you can add them to `search_paths` in `~/.ghr/ghr.toml`.

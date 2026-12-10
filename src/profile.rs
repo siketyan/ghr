@@ -134,13 +134,15 @@ pub struct Profile {
 
 impl Profile {
     pub fn apply(&self, repo: &Repository) -> Result<()> {
-        let path = repo.workdir().unwrap();
-        let mut exclude = File::load(path)?;
-        for value in &self.excludes {
-            exclude.add_or_noop(Node::Exclude(value.to_string()));
-        }
+        // A bare repository has no working tree to exclude files from.
+        if let Some(path) = repo.workdir() {
+            let mut exclude = File::load(path)?;
+            for value in &self.excludes {
+                exclude.add_or_noop(Node::Exclude(value.to_string()));
+            }
 
-        exclude.save(path)?;
+            exclude.save(path)?;
+        }
 
         let mut config = repo.config()?;
         for (key, value) in &self.configs.map {
@@ -306,5 +308,29 @@ mod tests {
             "# existing\n.idea\n.DS_Store\n",
             std::fs::read_to_string(dir.path().join(".git/info/exclude")).unwrap(),
         );
+    }
+
+    #[test]
+    fn apply_profile_to_bare_repository() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = Repository::init_bare(dir.path()).unwrap();
+
+        let profile = toml::from_str::<Profile>(
+            r#"
+            excludes = [".idea"]
+            user.name = "User Taro"
+            "#,
+        )
+        .unwrap();
+
+        profile.apply(&repo).unwrap();
+
+        let config = repo
+            .config()
+            .unwrap()
+            .open_level(git2::ConfigLevel::Local)
+            .unwrap();
+        assert_eq!("User Taro", config.get_string("user.name").unwrap());
+        assert!(!dir.path().join(".git").exists());
     }
 }

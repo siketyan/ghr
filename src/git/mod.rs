@@ -15,6 +15,13 @@ pub struct CloneOptions {
     pub single_branch: bool,
     pub origin: Option<String>,
     pub branch: Option<String>,
+    pub no_checkout: bool,
+    pub bare: bool,
+    pub mirror: bool,
+    pub sparse: bool,
+    pub depth: Option<u32>,
+    pub no_tags: bool,
+    pub jobs: Option<u32>,
 }
 
 /// A line of the output from Git, passed to a callback as it arrives.
