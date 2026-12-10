@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::io::stderr;
 use std::ops::Deref;
 use std::path::Path;
 use std::process::Command;
@@ -38,6 +39,9 @@ impl Application {
                     })
                     .collect::<Vec<_>>(),
             )
+            // Keep stdout for the path printed for the shell extension. If the application held
+            // stdout, the shell would wait for the application to exit to read the path.
+            .stdout(stderr())
             .spawn()?;
 
         Ok(())

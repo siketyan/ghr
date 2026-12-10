@@ -88,6 +88,7 @@ pub struct Cmd {
     pub(crate) scripts: Vec<String>,
 
     /// Change directory after cloning the repository (Shell extension required).
+    /// Prints the path to the repository to stdout, which is the last one if cloning many.
     #[clap(long)]
     pub(crate) cd: bool,
 
@@ -115,12 +116,16 @@ impl Cmd {
             .collect::<Result<Vec<_>>>()
             .await?;
 
-        match self.parallel {
+        let cd = self.cd;
+        let results = match self.parallel {
             true => self.clone_parallel(root, config, urls).await?,
             _ => self.clone_serial(&root, &config, urls).await?,
-        }
-        .into_iter()
-        .for_each(
+        };
+
+        // The shell extension changes directory to the path printed here.
+        let last = results.last().map(|r| r.path.clone());
+
+        results.into_iter().for_each(
             |CloneResult {
                  path,
                  profile,
@@ -135,7 +140,7 @@ impl Cmd {
                 if let Some(name) = profile {
                     info!(
                         "\t-> Attached profile [{}] successfully.",
-                        style(name).bold()
+                        style(name).for_stderr().bold()
                     );
                 }
 
@@ -146,11 +151,15 @@ impl Cmd {
                 if let Some(app) = open {
                     info!(
                         "\t-> Opened the repository in [{}] successfully.",
-                        style(&app).bold(),
+                        style(&app).for_stderr().bold(),
                     );
                 }
             },
         );
+
+        if let (true, Some(path)) = (cd, last) {
+            println!("{}", path.to_string_lossy());
+        }
 
         Ok(())
     }

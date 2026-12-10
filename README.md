@@ -183,6 +183,8 @@ If you have installed the shell extension, you can change directory to the clone
 ghr clone <url_or_pattern> --cd
 ```
 
+With `--cd`, ghr prints the path to the repository to stdout, which the shell extension changes directory to.
+
 Most options of `git clone` are available, such as `--depth`, `--no-tags` and `--sparse` (see `ghr clone --help`).
 A bare repository made by `--bare` or `--mirror` is cloned into `<repo>.git`, next to `<repo>` with a working tree.
 
