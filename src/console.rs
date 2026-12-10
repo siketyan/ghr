@@ -41,6 +41,18 @@ where
     res
 }
 
+/// A handle to update the message of a running spinner.
+#[derive(Clone)]
+pub struct SpinnerHandle {
+    inner: ProgressBar,
+}
+
+impl SpinnerHandle {
+    pub fn set_message(&self, message: impl Into<Cow<'static, str>>) {
+        self.inner.set_message(message);
+    }
+}
+
 pub struct Spinner {
     inner: ProgressBar,
 }
@@ -49,6 +61,12 @@ impl Spinner {
     pub fn new(message: impl Into<Cow<'static, str>>) -> Self {
         Self {
             inner: create_spinner(message),
+        }
+    }
+
+    pub fn handle(&self) -> SpinnerHandle {
+        SpinnerHandle {
+            inner: self.inner.clone(),
         }
     }
 
@@ -81,12 +99,14 @@ where
 
     pub fn with_spin_while<F, Fut>(mut self, message: impl Into<Cow<'static, str>>, f: F) -> Self
     where
-        F: FnOnce() -> Fut + Send + 'static,
+        F: FnOnce(SpinnerHandle) -> Fut + Send + 'static,
         Fut: Future<Output = Result<T, E>> + Send + 'static,
         E: From<SendError<()>> + From<JoinError>,
     {
         let p = self.inner.add(create_spinner(message));
-        self.handles.push(tokio::spawn(spin_while(p, f)));
+        let handle = SpinnerHandle { inner: p.clone() };
+        self.handles
+            .push(tokio::spawn(spin_while(p, move || f(handle))));
         self
     }
 

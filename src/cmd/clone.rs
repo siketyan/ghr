@@ -12,7 +12,7 @@ use tokio_stream::StreamExt;
 use tracing::{info, warn};
 
 use crate::config::Config;
-use crate::console::{MultiSpinner, Spinner};
+use crate::console::{MultiSpinner, Spinner, SpinnerHandle};
 use crate::git::{CloneOptions, CloneRepository};
 use crate::path::Path;
 use crate::resolve::Resolver;
@@ -133,12 +133,15 @@ impl Cmd {
         config: &Config,
         urls: Vec<Url>,
     ) -> Result<Vec<CloneResult>> {
-        Spinner::new("Cloning the repository...")
+        let spinner = Spinner::new("Cloning the repository...");
+        let handle = spinner.handle();
+
+        spinner
             .spin_while(|| async move {
                 urls.into_iter()
                     .async_map(|url| async {
                         info!("Cloning from '{}'", url.to_string());
-                        self.clone(root, config, url).await
+                        self.clone(root, config, url, &handle).await
                     })
                     .collect::<Result<Vec<_>>>()
                     .await
@@ -163,15 +166,24 @@ impl Cmd {
             let config = Arc::clone(&config);
 
             spinner = spinner
-                .with_spin_while(format!("Cloning from {}...", url), move || async move {
-                    this.as_ref().clone(&root, &config, url).await
-                });
+                .with_spin_while(
+                    format!("Cloning from {}...", url),
+                    move |handle| async move {
+                        this.as_ref().clone(&root, &config, url, &handle).await
+                    },
+                );
         }
 
         Ok(spinner.collect().await?.into_iter().collect())
     }
 
-    async fn clone(&self, root: &Root, config: &Config, url: Url) -> Result<CloneResult> {
+    async fn clone(
+        &self,
+        root: &Root,
+        config: &Config,
+        url: Url,
+        spinner: &SpinnerHandle,
+    ) -> Result<CloneResult> {
         let path = PathBuf::from(Path::resolve(root, &url));
         let profile = config
             .rules
@@ -181,6 +193,9 @@ impl Cmd {
         if path.exists() {
             warn!("Directory already exists. Skipping cloning the repository...");
         } else {
+            let message = format!("Cloning from {}...", url);
+            spinner.set_message(message.clone());
+
             let mut retries = 0;
             while let Err(e) = config.git.strategy.clone.clone_repository(
                 url.clone(),
@@ -191,6 +206,7 @@ impl Cmd {
                     origin: self.origin.clone(),
                     branch: self.branch.clone(),
                 },
+                |line| spinner.set_message(format!("{message} {line}")),
             ) {
                 retries += 1;
                 if self.fork.is_none() || retries > CLONE_RETRY_COUNT {

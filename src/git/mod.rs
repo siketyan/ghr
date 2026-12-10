@@ -18,10 +18,19 @@ pub struct CloneOptions {
 }
 
 pub trait CloneRepository {
-    fn clone_repository<U, P>(&self, url: U, path: P, options: &CloneOptions) -> Result<()>
+    /// Clones the repository, reporting each progress line (e.g. `Receiving objects:  42% ...`)
+    /// to the `progress` callback while cloning.
+    fn clone_repository<U, P, F>(
+        &self,
+        url: U,
+        path: P,
+        options: &CloneOptions,
+        progress: F,
+    ) -> Result<()>
     where
         U: ToString,
-        P: AsRef<Path>;
+        P: AsRef<Path>,
+        F: FnMut(&str);
 }
 
 pub trait ProbeRepository {
