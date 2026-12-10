@@ -52,9 +52,11 @@ features = [
 build-info-build = "0.0.41"
 
 [features]
-default = ["github"]
+default = ["github", "sha256"]
 vendored = ["git2/vendored-libgit2", "git2/vendored-openssl"]
 github = ["gh-config", "octocrab"]
+# Support repositories using the SHA-256 object format (experimental in libgit2).
+sha256 = ["git2/unstable-sha256"]
 
 [dev-dependencies]
 tempfile = "3.27.0"
