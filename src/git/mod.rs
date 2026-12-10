@@ -17,20 +17,27 @@ pub struct CloneOptions {
     pub branch: Option<String>,
 }
 
+/// A line of the output from Git, passed to a callback as it arrives.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Output<'a> {
+    /// A finished line.
+    Line(&'a str),
+    /// A line that will be overwritten by the next one, such as `Receiving objects:  42% ...`.
+    Progress(&'a str),
+}
+
 pub trait CloneRepository {
-    /// Clones the repository, reporting each progress line (e.g. `Receiving objects:  42% ...`)
-    /// to the `progress` callback while cloning.
     fn clone_repository<U, P, F>(
         &self,
         url: U,
         path: P,
         options: &CloneOptions,
-        progress: F,
+        output: F,
     ) -> Result<()>
     where
         U: ToString,
         P: AsRef<Path>,
-        F: FnMut(&str);
+        F: FnMut(Output<'_>);
 }
 
 pub trait ProbeRepository {
@@ -41,9 +48,10 @@ pub trait ProbeRepository {
 }
 
 pub trait Fetch {
-    fn fetch<P>(&self, path: P, remote: impl Into<String>) -> Result<()>
+    fn fetch<P, F>(&self, path: P, remote: impl Into<String>, output: F) -> Result<()>
     where
-        P: AsRef<Path>;
+        P: AsRef<Path>,
+        F: FnMut(Output<'_>);
 }
 
 pub trait CheckoutBranch {

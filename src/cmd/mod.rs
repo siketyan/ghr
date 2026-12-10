@@ -1,9 +1,10 @@
-use std::io::stderr;
-
 use anyhow::Result;
 use clap::{Parser, Subcommand};
 use tracing_subscriber::EnvFilter;
 use tracing_subscriber::filter::LevelFilter;
+use tracing_subscriber::prelude::*;
+
+use crate::ui;
 
 mod add;
 mod browse;
@@ -64,24 +65,27 @@ pub struct Cli {
     /// Operates verbosely. Traces, debug logs will be reported.
     #[clap(short, long, global = true)]
     verbose: bool,
+
+    /// How to report the progress of tasks, such as cloning repositories.
+    #[clap(long, global = true, value_enum, default_value_t)]
+    progress: ui::Progress,
 }
 
 impl Cli {
     pub async fn run(self) -> Result<()> {
-        tracing_subscriber::fmt()
-            .compact()
-            .without_time()
-            .with_target(false)
-            .with_env_filter(
-                EnvFilter::builder()
-                    .with_default_directive(match (self.quiet, self.verbose) {
-                        (true, _) => LevelFilter::ERROR.into(),
-                        (_, true) => LevelFilter::TRACE.into(),
-                        _ => LevelFilter::INFO.into(),
-                    })
-                    .from_env_lossy(),
-            )
-            .with_writer(stderr)
+        ui::init(self.progress, self.quiet);
+
+        let filter = EnvFilter::builder()
+            .with_default_directive(match (self.quiet, self.verbose) {
+                (true, _) => LevelFilter::ERROR.into(),
+                (_, true) => LevelFilter::TRACE.into(),
+                _ => LevelFilter::INFO.into(),
+            })
+            .from_env_lossy();
+
+        tracing_subscriber::registry()
+            .with(filter)
+            .with(ui::Layer)
             .init();
 
         use Action::*;
