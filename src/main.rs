@@ -7,8 +7,10 @@ mod path;
 mod platform;
 mod profile;
 mod repository;
+mod resolve;
 mod root;
 mod rule;
+mod search_path;
 mod sync;
 mod url;
 

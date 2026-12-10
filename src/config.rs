@@ -1,8 +1,9 @@
 use std::fs::read_to_string;
 use std::path::Path;
 
-use anyhow::Result;
+use anyhow::{Result, bail};
 use serde::Deserialize;
+use serde::de::IgnoredAny;
 
 use crate::application::Applications;
 use crate::git::Config as GitConfig;
@@ -10,17 +11,16 @@ use crate::platform::Config as PlatformConfig;
 use crate::profile::Profiles;
 use crate::root::Root;
 use crate::rule::Rules;
+use crate::search_path::SearchPaths;
 use crate::url::Patterns;
 
 #[derive(Debug, Default, Deserialize)]
-pub struct Defaults {
-    pub owner: Option<String>,
-}
-
-#[derive(Debug, Default, Deserialize)]
 pub struct Config {
+    /// Removed in favour of `search_paths`; kept only to report a migration error.
     #[serde(default)]
-    pub defaults: Defaults,
+    defaults: Option<IgnoredAny>,
+    #[serde(default)]
+    pub search_paths: SearchPaths,
     #[serde(default)]
     pub git: GitConfig,
     #[serde(default)]
@@ -55,7 +55,16 @@ impl Config {
     }
 
     fn load_from_str(s: &str) -> Result<Self> {
-        Ok(toml::from_str::<Self>(s)?.with_defaults())
+        let config = toml::from_str::<Self>(s)?;
+        if config.defaults.is_some() {
+            bail!(
+                "The `[defaults]` section in ghr.toml has been removed. \
+                 Use `search_paths` instead: replace `[defaults] owner = \"<owner>\"` with \
+                 `search_paths = [\"github.com/<owner>\"]` placed before any section."
+            );
+        }
+
+        Ok(config.with_defaults())
     }
 
     fn with_defaults(mut self) -> Self {
@@ -80,7 +89,14 @@ mod tests {
     fn load_example_config_values() {
         let config = Config::load_from_str(include_str!("../ghr.example.toml")).unwrap();
 
-        assert_eq!(Some("siketyan"), config.defaults.owner.as_deref());
+        assert_eq!(
+            vec!["github.com/siketyan", "ghe.example.com"],
+            config
+                .search_paths
+                .iter()
+                .map(|p| p.to_string())
+                .collect::<Vec<_>>(),
+        );
         assert!(config.profiles.contains_key("work"));
         assert!(config.applications.contains_key("vscode"));
 
@@ -88,13 +104,12 @@ mod tests {
         let url = Url::from_str(
             "https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git",
             &config.patterns,
-            None,
         )
         .unwrap();
         assert_eq!("torvalds", url.owner);
         assert_eq!("linux", url.repo);
 
-        let url = Url::from_str("siketyan/ghr", &config.patterns, None).unwrap();
+        let url = Url::from_str("siketyan/ghr", &config.patterns).unwrap();
         assert_eq!("siketyan", url.owner);
         assert_eq!("ghr", url.repo);
     }
@@ -103,15 +118,22 @@ mod tests {
     fn load_empty_config() {
         let config = Config::load_from_str("").unwrap();
 
-        assert!(config.defaults.owner.is_none());
+        assert_eq!(0, config.search_paths.iter().count());
         assert!(config.profiles.is_empty());
         assert!(config.applications.is_empty());
-        assert!(Url::from_str("siketyan/ghr", &config.patterns, None).is_ok());
+        assert!(Url::from_str("siketyan/ghr", &config.patterns).is_ok());
     }
 
     #[test]
     fn load_invalid_config() {
-        assert!(Config::load_from_str("defaults = 1").is_err());
+        assert!(Config::load_from_str("search_paths = 1").is_err());
+        assert!(Config::load_from_str(r#"search_paths = ["a/b/c"]"#).is_err());
+    }
+
+    #[test]
+    fn load_removed_defaults_fails() {
+        let e = Config::load_from_str("[defaults]\nowner = \"siketyan\"\n").unwrap_err();
+        assert!(e.to_string().contains("search_paths"));
     }
 
     #[test]
@@ -119,8 +141,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let config = Config::load_from(&Root::from_path(dir.path())).unwrap();
 
-        assert!(config.defaults.owner.is_none());
-        assert!(Url::from_str("siketyan/ghr", &config.patterns, None).is_ok());
+        assert_eq!(0, config.search_paths.iter().count());
+        assert!(Url::from_str("siketyan/ghr", &config.patterns).is_ok());
     }
 
     #[test]
@@ -128,12 +150,15 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(
             dir.path().join("ghr.toml"),
-            "[defaults]\nowner = \"siketyan\"\n",
+            r#"search_paths = ["github.com/siketyan"]"#,
         )
         .unwrap();
 
         let config = Config::load_from(&Root::from_path(dir.path())).unwrap();
 
-        assert_eq!(Some("siketyan"), config.defaults.owner.as_deref());
+        assert_eq!(
+            "github.com/siketyan",
+            config.search_paths.iter().next().unwrap().to_string(),
+        );
     }
 }

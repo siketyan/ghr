@@ -151,16 +151,36 @@ If you have installed the shell extension, you can change directory to the clone
 ghr clone <url_or_pattern> --cd
 ```
 
-If you often use repositories of a specific owner, you can set the default owner to be resolved.
+### Search paths
+
+If you often use repositories of specific owners or hosts, you can add them to `search_paths` in `~/.ghr/ghr.toml`.
+Entries listed earlier take precedence, like `$PATH`.
+Note that `search_paths` must be placed before any `[section]` in the file.
 
 ```toml
-[defaults]
-owner = "siketyan"
+search_paths = [
+    "github.com/siketyan", # Resolves `<repo>` as `github.com/siketyan/<repo>`
+    "github.com/my-org",   # ...or `github.com/my-org/<repo>`
+    "ghe.example.com",     # Resolves `<owner>/<repo>` as `ghe.example.com/<owner>/<repo>`
+]
 ```
+
+Then you can omit the owner (or the host) of repositories:
 
 ```shell
 ghr clone <repo>
+ghr cd <repo>
 ```
+
+- `cd`, `path`, `open` and `delete` use the first candidate that exists in local.
+- `clone` uses the first candidate that exists in local, or otherwise on its remote (probed by `git ls-remote`).
+- `init` and `browse` use the first candidate that exists in local, or otherwise the first candidate.
+- `<owner>/<repo>` is searched in the host-only entries, then in github.com.
+- Shell completion shows the shortest names that resolve to each repository (`ghr list --short`).
+
+> [!NOTE]
+> `[defaults] owner` has been removed in favour of `search_paths`.
+> Replace `[defaults] owner = "<owner>"` with `search_paths = ["github.com/<owner>"]`.
 
 ### Changing directory
 

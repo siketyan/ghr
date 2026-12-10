@@ -5,9 +5,9 @@ end
 function __ghr_complete_repos
     set query (commandline -ct)
     if test "$query" = ''
-        ghr list
+        ghr list --short
     else
-        ghr search "$query"
+        ghr search --short "$query"
     end
 end
 

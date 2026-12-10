@@ -2,10 +2,15 @@
 # Example configuration for ghr.
 #
 
-[defaults]
-# Sets the default owner of repositories.
-# You can pass only repository name to 'ghr clone' when this is set.
-owner = "siketyan"
+# Locations to search for repositories when a part of their names is omitted.
+# Entries listed earlier take precedence, like $PATH.
+#   '<host>/<owner>' resolves a bare repository name, e.g. `ghr cd ghr`.
+#   '<host>' resolves '<owner>/<repo>' on the host (github.com is always searched last).
+# This must be placed before any [section].
+search_paths = [
+    "github.com/siketyan",
+    "ghe.example.com",
+]
 
 [git]
 # Chooses the strategy to use on Git clones.

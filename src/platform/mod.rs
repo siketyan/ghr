@@ -91,7 +91,7 @@ mod tests {
     use crate::url::Patterns;
 
     fn url(s: &str) -> Url {
-        Url::from_str(s, &Patterns::default(), None).unwrap()
+        Url::from_str(s, &Patterns::default()).unwrap()
     }
 
     #[test]

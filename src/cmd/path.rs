@@ -1,11 +1,14 @@
 use std::path::PathBuf;
+use std::str::FromStr;
 
 use anyhow::{Result, anyhow};
 use clap::Parser;
 
 use crate::config::Config;
 use crate::path::{PartialPath, Path};
+use crate::resolve::Resolver;
 use crate::root::Root;
+use crate::search_path::{SearchPath, SearchPaths};
 use crate::url::{Host, Url};
 
 #[derive(Debug, Parser)]
@@ -20,7 +23,7 @@ pub struct Cmd {
     host: Option<String>,
 
     /// Owner name of the repository.
-    /// Defaults to the default owner if it is configured.
+    /// When omitted, the repository is searched in `search_paths`.
     #[clap(short, long)]
     owner: Option<String>,
 
@@ -34,11 +37,19 @@ impl Cmd {
         let config = Config::load_from(&root)?;
 
         let path = if let Some(repo) = self.repo.as_deref() {
-            let url = Url::from_str(
-                repo,
-                &config.patterns,
-                self.owner.as_deref().or(config.defaults.owner.as_deref()),
-            )?;
+            let url = match self.owner.as_deref() {
+                Some(owner) => {
+                    let host = self
+                        .host
+                        .clone()
+                        .unwrap_or_else(|| Host::GitHub.to_string());
+                    let search_paths =
+                        SearchPaths::from(vec![SearchPath::from_str(&format!("{host}/{owner}"))?]);
+
+                    Url::candidates(repo, &config.patterns, &search_paths)?.remove(0)
+                }
+                _ => Resolver::new(&root, &config).resolve_local(repo)?,
+            };
 
             PathBuf::from(Path::resolve(&root, &url))
         } else {

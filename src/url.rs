@@ -2,12 +2,14 @@ use std::convert::Infallible;
 use std::fmt::{Display, Formatter};
 use std::str::FromStr;
 
-use anyhow::{Error, Result, anyhow};
+use anyhow::{Error, Result, anyhow, bail};
 use itertools::FoldWhile;
 use itertools::Itertools;
 use regex::Regex;
 use serde::Deserialize;
 use serde_with::DeserializeFromStr;
+
+use crate::search_path::SearchPaths;
 
 const GITHUB_COM: &str = "github.com";
 
@@ -282,7 +284,7 @@ impl Display for Scheme {
     }
 }
 
-#[derive(Debug, Clone, Default, Eq, PartialEq, DeserializeFromStr)]
+#[derive(Debug, Clone, Default, Eq, PartialEq, Hash, DeserializeFromStr)]
 pub enum Host {
     #[default]
     GitHub,
@@ -321,9 +323,21 @@ pub struct Url {
 }
 
 impl Url {
-    pub fn from_str(s: &str, p: &Patterns, default_owner: Option<&str>) -> Result<Self> {
-        Self::from_pattern(s, p, default_owner).or_else(|e| match s.contains("://") {
-            true => Self::from_url(&url::Url::from_str(s)?),
+    /// Parses a URL or a pattern that identifies a single repository.
+    /// The host defaults to github.com when it is omitted, and the owner is required.
+    pub fn from_str(s: &str, p: &Patterns) -> Result<Self> {
+        Self::candidates(s, p, &SearchPaths::default()).map(|mut c| c.remove(0))
+    }
+
+    /// Parses a URL or a pattern into repositories it may refer to, in the order of precedence.
+    ///
+    /// When the input lacks its owner, each entry of `search_paths` with an owner gives a
+    /// candidate. When the input has its owner but lacks its host, each entry without an owner
+    /// gives a candidate, followed by github.com. Otherwise the input refers to exactly one
+    /// repository. The returned list is never empty.
+    pub fn candidates(s: &str, p: &Patterns, search_paths: &SearchPaths) -> Result<Vec<Self>> {
+        Self::candidates_from_pattern(s, p, search_paths).or_else(|e| match s.contains("://") {
+            true => Ok(vec![Self::from_url(&url::Url::from_str(s)?)?]),
             _ => Err(e),
         })
     }
@@ -364,22 +378,56 @@ impl Url {
         })
     }
 
-    fn from_match(m: Match, default_owner: Option<&str>) -> Option<Self> {
-        Some(Self {
-            vcs: m.vcs.unwrap_or_default(),
-            scheme: m.scheme.unwrap_or_default(),
-            user: m.user,
-            host: m.host.unwrap_or_default(),
-            owner: m.owner.or_else(|| default_owner.map(|s| s.to_string()))?,
-            repo: Self::remove_extensions(&m.repo),
-            raw: m.raw,
-        })
-    }
+    fn candidates_from_pattern(
+        s: &str,
+        p: &Patterns,
+        search_paths: &SearchPaths,
+    ) -> Result<Vec<Self>> {
+        let m = p
+            .matches(s)
+            .ok_or_else(|| anyhow!("The input did not match any pattern: {}", s))?;
 
-    fn from_pattern(s: &str, p: &Patterns, default_owner: Option<&str>) -> Result<Self> {
-        p.matches(s)
-            .and_then(|m| Self::from_match(m, default_owner))
-            .ok_or(anyhow!("The input did not match any pattern: {}", s))
+        let targets: Vec<(Host, String)> = match (&m.host, &m.owner) {
+            (Some(host), Some(owner)) => vec![(host.clone(), owner.clone())],
+            (None, Some(owner)) => search_paths
+                .iter()
+                .filter(|sp| sp.owner.is_none())
+                .map(|sp| sp.host.clone())
+                .chain(std::iter::once(Host::GitHub))
+                .unique()
+                .map(|host| (host, owner.clone()))
+                .collect(),
+            (host, None) => search_paths
+                .iter()
+                .filter_map(|sp| sp.owner.as_ref().map(|o| (sp.host.clone(), o.clone())))
+                .filter(|(h, _)| host.as_ref().is_none_or(|host| host == h))
+                .unique()
+                .collect(),
+        };
+
+        if targets.is_empty() {
+            bail!(
+                "Could not determine the owner of the repository: {} \
+                 (specify the owner, or add '<host>/<owner>' to `search_paths` in ghr.toml)",
+                s,
+            );
+        }
+
+        // The raw URL is composed from the captured owner, so it is wrong for inferred owners.
+        let raw = m.owner.as_ref().and(m.raw.clone());
+
+        Ok(targets
+            .into_iter()
+            .map(|(host, owner)| Self {
+                vcs: m.vcs.unwrap_or_default(),
+                scheme: m.scheme.unwrap_or_default(),
+                user: m.user.clone(),
+                host,
+                owner,
+                repo: Self::remove_extensions(&m.repo),
+                raw: raw.clone(),
+            })
+            .collect())
     }
 
     fn remove_extensions(s: &str) -> String {
@@ -435,6 +483,7 @@ impl Display for Url {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::search_path::SearchPath;
 
     #[test]
     fn parse_from_url_https() {
@@ -484,8 +533,13 @@ mod tests {
                 repo: "siketyan.github.io".to_string(),
                 ..Default::default()
             },
-            Url::from_pattern("siketyan.github.io", &Patterns::default(), Some("siketyan"))
-                .unwrap(),
+            Url::candidates(
+                "siketyan.github.io",
+                &Patterns::default(),
+                &search_paths(&["github.com/siketyan"]),
+            )
+            .unwrap()
+            .remove(0),
         )
     }
 
@@ -501,7 +555,7 @@ mod tests {
                 repo: "siketyan.github.io".to_string(),
                 ..Default::default()
             },
-            Url::from_pattern("siketyan/siketyan.github.io", &Patterns::default(), None).unwrap(),
+            Url::from_str("siketyan/siketyan.github.io", &Patterns::default()).unwrap(),
         )
     }
 
@@ -517,10 +571,9 @@ mod tests {
                 repo: "siketyan.github.io".to_string(),
                 ..Default::default()
             },
-            Url::from_pattern(
+            Url::from_str(
                 "gitlab.com:siketyan/siketyan.github.io",
-                &Patterns::default(),
-                None
+                &Patterns::default()
             )
             .unwrap(),
         )
@@ -538,10 +591,9 @@ mod tests {
                 repo: "siketyan.github.io".to_string(),
                 ..Default::default()
             },
-            Url::from_pattern(
+            Url::from_str(
                 "git@github.com:siketyan/siketyan.github.io.git",
-                &Patterns::default(),
-                None
+                &Patterns::default()
             )
             .unwrap(),
         )
@@ -569,10 +621,9 @@ mod tests {
                 ),
                 ..Default::default()
             },
-            Url::from_pattern(
+            Url::from_str(
                 "https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git",
-                &patterns,
-                None
+                &patterns
             )
             .unwrap(),
         )
@@ -614,26 +665,101 @@ mod tests {
         )
     }
 
+    fn search_paths(entries: &[&str]) -> SearchPaths {
+        entries
+            .iter()
+            .map(|e| SearchPath::from_str(e).unwrap())
+            .collect::<Vec<_>>()
+            .into()
+    }
+
+    fn names(urls: Vec<Url>) -> Vec<String> {
+        urls.into_iter()
+            .map(|u| format!("{}:{}/{}", u.host, u.owner, u.repo))
+            .collect()
+    }
+
     #[test]
-    fn parse_with_default_owner() {
+    fn candidates_of_repo_follow_search_paths_with_owner() {
+        let sp = search_paths(&[
+            "github.com/siketyan",
+            "ghe.example.com",
+            "ghe.example.com/team",
+        ]);
+
         assert_eq!(
-            Url {
-                owner: "siketyan".to_string(),
-                repo: "ghr".to_string(),
-                ..Default::default()
-            },
-            Url::from_str("ghr", &Patterns::default(), Some("siketyan")).unwrap(),
+            vec!["github.com:siketyan/ghr", "ghe.example.com:team/ghr"],
+            names(Url::candidates("ghr", &Patterns::default(), &sp).unwrap()),
         );
     }
 
     #[test]
-    fn parse_repo_only_without_default_owner_fails() {
-        assert!(Url::from_str("ghr", &Patterns::default(), None).is_err());
+    fn candidates_of_owner_repo_follow_host_only_search_paths_then_github() {
+        let sp = search_paths(&["github.com/siketyan", "ghe.example.com", "gitlab.com"]);
+
+        assert_eq!(
+            vec![
+                "ghe.example.com:siketyan/ghr",
+                "gitlab.com:siketyan/ghr",
+                "github.com:siketyan/ghr",
+            ],
+            names(Url::candidates("siketyan/ghr", &Patterns::default(), &sp).unwrap()),
+        );
+    }
+
+    #[test]
+    fn candidates_of_owner_repo_respect_explicit_github_order() {
+        let sp = search_paths(&["github.com", "ghe.example.com"]);
+
+        assert_eq!(
+            vec!["github.com:siketyan/ghr", "ghe.example.com:siketyan/ghr"],
+            names(Url::candidates("siketyan/ghr", &Patterns::default(), &sp).unwrap()),
+        );
+    }
+
+    #[test]
+    fn candidates_of_full_name_ignore_search_paths() {
+        let sp = search_paths(&["github.com/siketyan", "ghe.example.com"]);
+
+        assert_eq!(
+            vec!["gitlab.com:foo/bar"],
+            names(Url::candidates("gitlab.com:foo/bar", &Patterns::default(), &sp).unwrap()),
+        );
+        assert_eq!(
+            vec!["github.com:foo/bar"],
+            names(
+                Url::candidates("https://github.com/foo/bar.git", &Patterns::default(), &sp)
+                    .unwrap()
+            ),
+        );
+    }
+
+    #[test]
+    fn candidates_are_deduplicated() {
+        let sp = search_paths(&["github.com/siketyan", "github.com:siketyan"]);
+
+        assert_eq!(
+            vec!["github.com:siketyan/ghr"],
+            names(Url::candidates("ghr", &Patterns::default(), &sp).unwrap()),
+        );
+    }
+
+    #[test]
+    fn parse_repo_only_without_search_paths_fails() {
+        assert!(Url::from_str("ghr", &Patterns::default()).is_err());
+        assert!(
+            Url::candidates(
+                "ghr",
+                &Patterns::default(),
+                &search_paths(&["ghe.example.com"])
+            )
+            .is_err()
+        );
     }
 
     #[test]
     fn parse_strips_git_extension() {
-        let url = Url::from_str("siketyan/ghr.git", &Patterns::default(), None).unwrap();
+        let url = Url::from_str("siketyan/ghr.git", &Patterns::default()).unwrap();
 
         assert_eq!("siketyan", url.owner);
         assert_eq!("ghr", url.repo);
@@ -644,7 +770,6 @@ mod tests {
         let url = Url::from_str(
             "https://user@example.com/siketyan/ghr.git",
             &Patterns::default(),
-            None,
         )
         .unwrap();
 
@@ -663,7 +788,6 @@ mod tests {
         let url = Url::from_str(
             "ssh://git@github.com/siketyan/ghr.git",
             &Patterns::default(),
-            None,
         )
         .unwrap();
 
@@ -675,14 +799,12 @@ mod tests {
 
     #[test]
     fn parse_from_url_with_unsupported_scheme_fails() {
-        assert!(
-            Url::from_str("ftp://github.com/siketyan/ghr", &Patterns::default(), None).is_err()
-        );
+        assert!(Url::from_str("ftp://github.com/siketyan/ghr", &Patterns::default()).is_err());
     }
 
     #[test]
     fn parse_from_url_without_repo_fails() {
-        assert!(Url::from_str("https://github.com/siketyan", &Patterns::default(), None).is_err());
+        assert!(Url::from_str("https://github.com/siketyan", &Patterns::default()).is_err());
     }
 
     #[test]
@@ -693,7 +815,7 @@ mod tests {
             ..Pattern::from(Regex::new(r"^ex:(?P<owner>[a-z]+)/(?P<repo>[a-z]+)$").unwrap())
         });
 
-        let url = Url::from_str("ex:team/app", &patterns, None).unwrap();
+        let url = Url::from_str("ex:team/app", &patterns).unwrap();
 
         assert_eq!(Host::Unknown("git.example.com".to_string()), url.host);
         assert_eq!("team", url.owner);
@@ -703,7 +825,7 @@ mod tests {
 
     #[test]
     fn parse_no_match() {
-        assert!(Url::from_str("not a url", &Patterns::default(), None).is_err());
+        assert!(Url::from_str("not a url", &Patterns::default()).is_err());
     }
 
     #[test]
