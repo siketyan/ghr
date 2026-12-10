@@ -47,6 +47,27 @@ impl CloneRepository for Cli {
         if let Some(branch) = options.branch.as_deref() {
             args.push(format!("--branch={branch}"));
         }
+        if options.no_checkout {
+            args.push("--no-checkout".to_string());
+        }
+        if options.bare {
+            args.push("--bare".to_string());
+        }
+        if options.mirror {
+            args.push("--mirror".to_string());
+        }
+        if options.sparse {
+            args.push("--sparse".to_string());
+        }
+        if let Some(depth) = options.depth {
+            args.push(format!("--depth={depth}"));
+        }
+        if options.no_tags {
+            args.push("--no-tags".to_string());
+        }
+        if let Some(jobs) = options.jobs {
+            args.push(format!("--jobs={jobs}"));
+        }
 
         run(Command::new("git").args(args), output)
     }

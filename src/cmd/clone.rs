@@ -54,6 +54,34 @@ pub struct Cmd {
     #[clap(short, long)]
     pub(crate) branch: Option<String>,
 
+    /// Does not check out HEAD after cloning the repository.
+    #[clap(short, long)]
+    pub(crate) no_checkout: bool,
+
+    /// Makes a bare repository in `<repo>.git`, which has no working tree.
+    #[clap(long, conflicts_with_all = ["cd", "open"])]
+    pub(crate) bare: bool,
+
+    /// Sets up a mirror of the repository in `<repo>.git`. This implies `--bare`.
+    #[clap(long, conflicts_with_all = ["cd", "open"])]
+    pub(crate) mirror: bool,
+
+    /// Initialises the sparse-checkout file to check out only the files in the top directory.
+    #[clap(long)]
+    pub(crate) sparse: bool,
+
+    /// Creates a shallow clone with the history truncated to the specified number of commits.
+    #[clap(long, value_parser = clap::value_parser!(u32).range(1..))]
+    pub(crate) depth: Option<u32>,
+
+    /// Does not clone any tags.
+    #[clap(long)]
+    pub(crate) no_tags: bool,
+
+    /// Number of submodules fetched at the same time.
+    #[clap(short, long, value_parser = clap::value_parser!(u32).range(1..))]
+    pub(crate) jobs: Option<u32>,
+
     /// Change directory after cloning the repository (Shell extension required).
     #[clap(long)]
     pub(crate) cd: bool,
@@ -195,7 +223,13 @@ impl Cmd {
         url: Url,
         task: &Task,
     ) -> Result<CloneResult> {
-        let path = PathBuf::from(Path::resolve(root, &url));
+        let mut path = Path::resolve(root, &url);
+        if self.bare || self.mirror {
+            // Like `git clone --bare`, distinguish a bare repository from one with a working tree.
+            path.repo = format!("{}.git", path.repo);
+        }
+
+        let path = PathBuf::from(path);
         let profile = config
             .rules
             .resolve(&url)
@@ -209,6 +243,13 @@ impl Cmd {
                 single_branch: self.single_branch,
                 origin: self.origin.clone(),
                 branch: self.branch.clone(),
+                no_checkout: self.no_checkout,
+                bare: self.bare,
+                mirror: self.mirror,
+                sparse: self.sparse,
+                depth: self.depth,
+                no_tags: self.no_tags,
+                jobs: self.jobs,
             };
 
             let mut retries = 0;
@@ -256,7 +297,7 @@ impl Cmd {
         };
 
         Ok(CloneResult {
-            path: repo.workdir().unwrap().to_path_buf(),
+            path: repo.workdir().unwrap_or(repo.path()).to_path_buf(),
             profile,
             open,
         })
