@@ -1,12 +1,15 @@
 use anyhow::{Result, anyhow};
 use clap::Parser;
+use clap_complete::ArgValueCandidates;
 use itertools::Itertools;
 
+use crate::complete;
 use crate::config::Config;
 
 #[derive(Debug, Parser)]
 pub struct Cmd {
     // Name of the profile to show.
+    #[clap(add = ArgValueCandidates::new(complete::profiles))]
     name: String,
 }
 

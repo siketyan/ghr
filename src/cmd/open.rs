@@ -2,7 +2,9 @@ use std::path::PathBuf;
 
 use anyhow::Result;
 use clap::Parser;
+use clap_complete::ArgValueCompleter;
 
+use crate::complete;
 use crate::config::Config;
 use crate::path::Path;
 use crate::resolve::Resolver;
@@ -11,9 +13,11 @@ use crate::root::Root;
 #[derive(Debug, Parser)]
 pub struct Cmd {
     /// URL or pattern of the repository to open application in.
+    #[clap(add = ArgValueCompleter::new(complete::repositories))]
     repo: String,
 
     /// Name of the application entry.
+    #[clap(add = ArgValueCompleter::new(complete::applications))]
     application: Option<String>,
 }
 

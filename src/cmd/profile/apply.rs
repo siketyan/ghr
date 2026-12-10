@@ -1,14 +1,17 @@
 use anyhow::{Result, anyhow};
 use clap::Parser;
+use clap_complete::ArgValueCandidates;
 use console::style;
 use git2::Repository;
 use tracing::info;
 
+use crate::complete;
 use crate::config::Config;
 
 #[derive(Debug, Parser)]
 pub struct Cmd {
     // Name of the profile to apply.
+    #[clap(add = ArgValueCandidates::new(complete::profiles))]
     name: String,
 }
 

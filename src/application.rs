@@ -20,6 +20,10 @@ impl Application {
         }
     }
 
+    pub fn cmd(&self) -> &str {
+        &self.cmd
+    }
+
     pub fn open<P>(&self, path: P) -> Result<()>
     where
         P: AsRef<Path>,

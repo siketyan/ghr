@@ -1,7 +1,9 @@
 use anyhow::{Result, anyhow, bail};
 use clap::Parser;
+use clap_complete::ArgValueCompleter;
 use git2::Repository;
 
+use crate::complete;
 use crate::config::Config;
 use crate::resolve::Resolver;
 use crate::root::Root;
@@ -72,6 +74,7 @@ fn open_url(url: &url::Url) -> Result<()> {
 pub struct Cmd {
     /// URL or pattern of the repository to be browsed.
     /// Defaults to the default remote of the repository at the current directory.
+    #[clap(add = ArgValueCompleter::new(complete::repositories))]
     repo: Option<String>,
 }
 
