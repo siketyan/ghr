@@ -1,5 +1,6 @@
 mod application;
 mod cmd;
+mod complete;
 mod config;
 mod console;
 mod git;
@@ -16,7 +17,8 @@ mod url;
 
 use std::process::exit;
 
-use clap::Parser;
+use clap::{CommandFactory, Parser};
+use clap_complete::CompleteEnv;
 use tracing::error;
 
 use crate::cmd::Cli;
@@ -33,6 +35,11 @@ const VERSION: &str = build_info::format!("{}", $.crate_info.version);
 
 #[tokio::main]
 async fn main() {
+    CompleteEnv::with_factory(Cli::command)
+        .var(complete::VAR)
+        .completer(complete::completer())
+        .complete();
+
     if let Err(e) = Cli::parse().run().await {
         error!("{}", e);
         exit(1);

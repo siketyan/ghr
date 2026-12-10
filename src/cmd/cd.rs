@@ -1,9 +1,13 @@
 use anyhow::{Result, bail};
 use clap::Parser;
+use clap_complete::ArgValueCompleter;
+
+use crate::complete;
 
 #[derive(Debug, Parser)]
 pub struct Cmd {
     /// URL or pattern of the repository where to change directory to.
+    #[clap(add = ArgValueCompleter::new(complete::repositories))]
     repo: String,
 }
 

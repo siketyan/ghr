@@ -3,10 +3,12 @@ use std::path::PathBuf;
 
 use anyhow::Result;
 use clap::Parser;
+use clap_complete::ArgValueCompleter;
 use console::style;
 use dialoguer::Confirm;
 use tracing::info;
 
+use crate::complete;
 use crate::config::Config;
 use crate::console::Spinner;
 use crate::path::Path;
@@ -16,6 +18,7 @@ use crate::root::Root;
 #[derive(Debug, Parser)]
 pub struct Cmd {
     /// URL or pattern of the repository to delete.
+    #[clap(add = ArgValueCompleter::new(complete::repositories))]
     repo: Vec<String>,
 }
 

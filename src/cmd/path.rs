@@ -3,7 +3,9 @@ use std::str::FromStr;
 
 use anyhow::{Result, anyhow};
 use clap::Parser;
+use clap_complete::ArgValueCompleter;
 
+use crate::complete;
 use crate::config::Config;
 use crate::path::{PartialPath, Path};
 use crate::resolve::Resolver;
@@ -28,6 +30,7 @@ pub struct Cmd {
     owner: Option<String>,
 
     /// Repository name.
+    #[clap(add = ArgValueCompleter::new(complete::repositories))]
     repo: Option<String>,
 }
 

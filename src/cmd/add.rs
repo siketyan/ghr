@@ -2,7 +2,7 @@ use std::fs::{create_dir_all, rename};
 use std::path::PathBuf;
 
 use anyhow::{Result, anyhow, bail};
-use clap::Parser;
+use clap::{Parser, ValueHint};
 use console::style;
 use dialoguer::Confirm;
 use git2::{Remote, Repository};
@@ -17,6 +17,7 @@ use crate::url::Url;
 #[derive(Debug, Parser)]
 pub struct Cmd {
     /// Path to the repository to add.
+    #[clap(value_hint = ValueHint::DirPath)]
     repo: String,
 
     /// Forces to add the repository without any prompt.
