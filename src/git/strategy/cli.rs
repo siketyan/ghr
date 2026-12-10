@@ -171,7 +171,7 @@ impl CheckoutBranch for Cli {
         match output.status.success() {
             true => Ok(()),
             _ => Err(anyhow!(
-                "Error occurred while fetching the remote: {}",
+                "Error occurred while checking out the branch: {}",
                 String::from_utf8_lossy(output.stderr.as_slice()).trim(),
             )),
         }

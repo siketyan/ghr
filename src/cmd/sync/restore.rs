@@ -3,7 +3,7 @@ use std::path::PathBuf;
 
 use anyhow::Result;
 use clap::Parser;
-use git2::{ErrorCode, Repository as GitRepository};
+use git2::{BranchType, ErrorCode, Repository as GitRepository};
 use tracing::info;
 
 use crate::cmd::clone;
@@ -84,15 +84,29 @@ impl Cmd {
 
                     info!("Successfully checked out a remote ref: {}", &r.name);
                 }
-                Some(Ref::Branch(b)) => {
-                    config.git.strategy.checkout.checkout_branch(
-                        &path,
-                        &b.name,
-                        Some(b.upstream.to_string()),
-                    )?;
+                Some(Ref::Branch(b)) => match repo.find_branch(&b.name, BranchType::Local) {
+                    // The branch exists already, such as the default branch created by cloning.
+                    // Switch to it as is, not to lose any local commits on it.
+                    Ok(branch) => {
+                        let reference = branch.into_reference();
+                        if repo.head()?.name() != reference.name() {
+                            repo.checkout_tree(&reference.peel_to_commit()?.into_object(), None)?;
+                            repo.set_head(reference.name().unwrap_or_default())?;
+                        }
 
-                    info!("Successfully checked out a branch: {}", &b.name);
-                }
+                        info!("Successfully checked out an existing branch: {}", &b.name);
+                    }
+                    Err(e) if e.code() == ErrorCode::NotFound => {
+                        config.git.strategy.checkout.checkout_branch(
+                            &path,
+                            &b.name,
+                            Some(b.upstream.to_string()),
+                        )?;
+
+                        info!("Successfully checked out a branch: {}", &b.name);
+                    }
+                    Err(e) => return Err(e.into()),
+                },
                 _ => (),
             }
         }
