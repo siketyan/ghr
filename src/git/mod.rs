@@ -24,14 +24,7 @@ pub struct CloneOptions {
     pub jobs: Option<u32>,
 }
 
-/// A line of the output from Git, passed to a callback as it arrives.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Output<'a> {
-    /// A finished line.
-    Line(&'a str),
-    /// A line that will be overwritten by the next one, such as `Receiving objects:  42% ...`.
-    Progress(&'a str),
-}
+pub use crate::process::Output;
 
 pub trait CloneRepository {
     fn clone_repository<U, P, F>(
@@ -44,7 +37,7 @@ pub trait CloneRepository {
     where
         U: ToString,
         P: AsRef<Path>,
-        F: FnMut(Output<'_>);
+        F: FnMut(Output<'_>) + Send;
 }
 
 pub trait ProbeRepository {
@@ -58,7 +51,7 @@ pub trait Fetch {
     fn fetch<P, F>(&self, path: P, remote: impl Into<String>, output: F) -> Result<()>
     where
         P: AsRef<Path>,
-        F: FnMut(Output<'_>);
+        F: FnMut(Output<'_>) + Send;
 }
 
 pub trait CheckoutBranch {

@@ -260,6 +260,26 @@ args = ["%p"]
 > [!NOTE]
 > `%p` will be replaced by the repository path.
 
+### Running scripts after cloning
+
+You can define scripts to set up repositories, such as installing their dependencies:
+
+```toml
+[scripts.npm]
+cmd = "npm"
+args = ["ci"]
+```
+
+Then run them in the repository after cloning:
+
+```shell
+ghr clone <url_or_pattern> --run npm
+```
+
+- Specify `--run` multiple times to run scripts in order. They run before `--open`.
+- The scripts run even if the directory already exists and cloning is skipped.
+- `%p` in `args` will be replaced by the repository path.
+
 ### Finding path of the repository
 
 ```shell

@@ -11,6 +11,7 @@ use crate::platform::Config as PlatformConfig;
 use crate::profile::Profiles;
 use crate::root::Root;
 use crate::rule::Rules;
+use crate::script::Scripts;
 use crate::search_path::SearchPaths;
 use crate::url::Patterns;
 
@@ -31,6 +32,8 @@ pub struct Config {
     pub profiles: Profiles,
     #[serde(default)]
     pub applications: Applications,
+    #[serde(default)]
+    pub scripts: Scripts,
     #[serde(default)]
     pub rules: Rules,
 }
