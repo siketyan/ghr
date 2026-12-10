@@ -87,7 +87,10 @@ impl Cmd {
                 Some(Ref::Branch(b)) => match repo.find_branch(&b.name, BranchType::Local) {
                     // The branch exists already, such as the default branch created by cloning.
                     // Switch to it as is, not to lose any local commits on it.
-                    Ok(branch) => {
+                    Ok(mut branch) => {
+                        // Track the recorded upstream, which can differ from what cloning set.
+                        branch.set_upstream(Some(&b.upstream))?;
+
                         let reference = branch.into_reference();
                         if repo.head()?.name() != reference.name() {
                             repo.checkout_tree(&reference.peel_to_commit()?.into_object(), None)?;
