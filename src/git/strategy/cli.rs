@@ -9,6 +9,15 @@ use crate::process;
 
 pub struct Cli;
 
+/// Git that fails instead of asking for credentials on the terminal.
+/// The prompt would be hidden behind the progress of tasks, and parallel clones would ask at once.
+/// Credential helpers still work.
+fn git_without_prompt() -> Command {
+    let mut command = Command::new("git");
+    command.env("GIT_TERMINAL_PROMPT", "0");
+    command
+}
+
 impl CloneRepository for Cli {
     fn clone_repository<U, P, F>(
         &self,
@@ -69,7 +78,7 @@ impl CloneRepository for Cli {
             args.push(format!("--jobs={jobs}"));
         }
 
-        process::run(Command::new("git").args(args), output)
+        process::run(git_without_prompt().args(args), output)
     }
 }
 
@@ -101,7 +110,7 @@ impl Fetch for Cli {
         F: FnMut(Output<'_>) + Send,
     {
         process::run(
-            Command::new("git").current_dir(path).args([
+            git_without_prompt().current_dir(path).args([
                 "fetch".to_string(),
                 "--progress".to_string(),
                 remote.into(),
