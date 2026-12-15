@@ -13,7 +13,7 @@ let
 in
 rustPlatform.buildRustPackage {
   pname = "ghr";
-  version = "0.5.0";
+  version = "0.5.1";
 
   buildInputs = [ openssl ];
   nativeBuildInputs = [ pkg-config ];
