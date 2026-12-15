@@ -141,16 +141,16 @@ jobs:
     if: ${{ github.event_name == 'release' }}
     steps:
       - name: Set up Homebrew
-        uses: Homebrew/actions/setup-homebrew@master
+        uses: Homebrew/actions/setup-homebrew@main
 
       - name: Set up git
-        uses: Homebrew/actions/git-user-config@master
+        uses: Homebrew/actions/git-user-config@main
 
       - name: Tap s6n-jp/tap
         run: brew tap s6n-jp/tap
 
       - name: Create a bump PR
-        uses: Homebrew/actions/bump-packages@master
+        uses: Homebrew/actions/bump-packages@main
         with:
           token: ${{ secrets.HOMEBREW_TAP_TOKEN }}
           formulae: s6n-jp/tap/ghr
