@@ -4,6 +4,8 @@ on:
   push:
     branches:
       - main
+    tags:
+      - 'v*'
   pull_request:
     branches:
       - main
@@ -38,6 +40,8 @@ jobs:
         run: cargo test --all-features
 
   build:
+    # Releases are immutable, so the assets are built on pushing the tag, before publishing.
+    if: ${{ github.event_name != 'release' }}
     strategy:
       matrix:
         target:
@@ -90,11 +94,28 @@ jobs:
           name: ghr-${{ matrix.target }}
           path: ghr-${{ matrix.target }}.tar.gz
 
-      - uses: svenstaro/upload-release-action@v2
-        if: ${{ github.event_name == 'release' }}
+  draft:
+    runs-on: ubuntu-24.04
+    if: ${{ startsWith(github.ref, 'refs/tags/v') }}
+    needs:
+      - build
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
         with:
-          file: ghr-${{ matrix.target }}.tar.gz
-          overwrite: true
+          pattern: ghr-*
+          merge-multiple: true
+
+      # Publish the draft by hand after writing the release notes. Assets can't be added once published.
+      - name: Attach the assets to the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release view "$TAG" > /dev/null 2>&1 || gh release create "$TAG" --draft --verify-tag --generate-notes
+          gh release upload "$TAG" ghr-*.tar.gz --clobber
 
   deploy:
     runs-on: ubuntu-24.04
@@ -118,8 +139,6 @@ jobs:
   brew:
     runs-on: macos-15
     if: ${{ github.event_name == 'release' }}
-    needs:
-      - build
     steps:
       - name: Set up Homebrew
         uses: Homebrew/actions/setup-homebrew@master
@@ -139,8 +158,6 @@ jobs:
   scoop:
     runs-on: ubuntu-24.04
     if: ${{ github.event_name == 'release' }}
-    needs:
-      - build
     steps:
       - uses: actions/checkout@v7
 
