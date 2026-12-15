@@ -84,12 +84,19 @@ impl Cmd {
                 write_registration(&Kind::Bash, &completer, buf)?;
                 writeln!(buf, "fi")?;
             }
+            // Works both when sourced, and when autoloaded as `_ghr` from fpath (as Homebrew installs it).
             Kind::Zsh => {
+                writeln!(buf, "#compdef {BIN}")?;
                 writeln!(
                     buf,
                     "(( $+functions[compdef] )) || {{ autoload -U +X compinit && compinit; }}"
                 )?;
                 write_registration(&self.kind, &completer, buf)?;
+                // When autoloaded, this file is the body of `_ghr` called for the first completion.
+                writeln!(
+                    buf,
+                    "if [[ ${{funcstack[1]}} == _{BIN} ]]; then _clap_dynamic_completer_{BIN} \"$@\"; fi"
+                )?;
             }
             _ => write_registration(&self.kind, &completer, buf)?,
         }
@@ -106,4 +113,25 @@ fn write_registration(kind: &Kind, completer: &str, buf: &mut dyn Write) -> Resu
 
     shell.write_registration(complete::VAR, BIN, BIN, completer, buf)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn zsh_completion_can_be_autoloaded() {
+        let mut buf = Vec::new();
+        let cmd = Cmd {
+            kind: Kind::Zsh,
+            completion: true,
+        };
+        cmd.write_completion(&mut buf).unwrap();
+        let script = String::from_utf8(buf).unwrap();
+
+        // compinit registers a file in fpath only if its first line is `#compdef`.
+        assert!(script.starts_with("#compdef ghr\n"));
+        // The function called on the first completion must be the one defined by clap.
+        assert!(script.contains("function _clap_dynamic_completer_ghr()"));
+    }
 }
