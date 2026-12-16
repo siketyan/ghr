@@ -41,13 +41,13 @@ Binary caches are also available:
 ### macOS / Using Homebrew (easy)
 
 ```shell
-brew install s6n-jp/tap/ghr
+brew install siketyan/tap/ghr
 ```
 
 To upgrade:
 
 ```shell
-brew upgrade s6n-jp/tap/ghr
+brew upgrade siketyan/tap/ghr
 ```
 
 ### Windows / Using scoop (easy)
