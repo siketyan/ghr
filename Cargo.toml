@@ -16,7 +16,7 @@ authors = [
 anyhow = "1.0"
 async-hofs = "0.1.1"
 async-trait = "0.1.89"
-build-info = "0.0.41"
+build-info = "0.0.47"
 clap = { version = "4.6", features = ["derive"] }
 # Dynamic completion is behind an unstable feature, which may break even in patch releases.
 # Keep the version pinned and verify completions on every shell when updating.
@@ -52,7 +52,7 @@ features = [
 ]
 
 [build-dependencies]
-build-info-build = "0.0.41"
+build-info-build = "0.0.47"
 
 [features]
 default = ["github", "sha256"]
